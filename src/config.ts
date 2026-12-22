@@ -8,7 +8,7 @@ export const SITE_URL = SITE_ORIGIN + BASE_PATH;
 export const SITE_TITLE = `${YEAR}年のわたしクイズ`;
 /** 検索結果とリンクのカードに出る文。 */
 export const CARD_TITLE = `何問わかる？｜${SITE_TITLE}`;
-export const SITE_DESCRIPTION = '友達クイズで1年を振り返ろう。料金は¥0。登録もいりません。';
+export const SITE_DESCRIPTION = `${YEAR}年の自分を5問のクイズにして、友達に出題。`;
 
 /** 回数カウンター。名前空間は推測されにくいよう、末尾をランダムな英数字にしている。 */
 export const ABACUS_ORIGIN = 'https://abacus.jasoncameron.dev';

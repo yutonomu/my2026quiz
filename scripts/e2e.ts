@@ -15,7 +15,7 @@ import { EVENTS } from '../src/events.ts';
 import { jstDate } from '../src/jst.ts';
 
 const live = process.argv.includes('--live');
-const shots = new URL(`../.artifacts/v2/${live ? 'live' : 'local'}/`, import.meta.url);
+const shots = new URL(`../.artifacts/v3/${live ? 'live' : 'local'}/`, import.meta.url);
 rmSync(shots, { recursive: true, force: true });
 mkdirSync(shots, { recursive: true });
 const axeSource = readFileSync(new URL('../node_modules/axe-core/axe.min.js', import.meta.url), 'utf8');
@@ -104,6 +104,10 @@ async function inspect(page: Page, name: string, fits: 'fits' | 'scrolls' = 'fit
   });
   assert.equal(size.x, 0, `${name}: 横にはみ出している`);
   if (fits === 'fits') assert.ok(size.y <= 0, `${name}: 1画面に収まらない（${size.y}px）`);
+  if (!name.includes('stats')) {
+    const text = await page.evaluate(() => document.documentElement.outerHTML);
+    assert.doesNotMatch(text, /0円|[¥￥]0|料金|無料|登録/, `${name}: 料金や登録の話が残っている`);
+  }
   const small = await page.evaluate(() =>
     [...document.querySelectorAll<HTMLElement>('button, a, input')]
       .filter((element) => element.getBoundingClientRect().height > 0 && element.getBoundingClientRect().height < 40)
@@ -161,11 +165,15 @@ const fullFlow =
     const { page, hits, errors } = await open(browser, { ...SIZES[size], counted: true });
     await page.goto(SITE_URL);
     await inspect(page, `${id}-01-top`);
+    const lines = await page.locator('h1 .nb').evaluateAll((all) => all.map((part) => [part.textContent, part.getClientRects().length, part.getBoundingClientRect().top] as const));
+    assert.deepEqual(lines.map(([text, rects]) => [text, rects]), [['私のこと、', 1], ['何問わかる？', 1]]);
+    assert.ok(lines[0]![2] < lines[1]![2], '見出しは意味の切れ目で2行になる');
+    assert.equal(await page.locator('meta[name=description]').getAttribute('content'), '2026年の自分を5問のクイズにして、友達に出題。');
     await press(page, 'プライバシー');
     await page.getByText('クイズの中身は保存しません。').waitFor();
     await inspect(page, `${id}-02-privacy`);
     await closeSheet(page);
-    await press(page, '0円で今すぐ始める');
+    await press(page, '友達に出題する');
     await make(page, 'たろう', async (step) => {
       await inspect(page, `${id}-03-make-${step + 1}`);
       if (step !== 1) return;
@@ -222,14 +230,14 @@ const fullFlow =
     });
     assert.match(await friend.page.locator('h1').innerText().then((text) => text.replace(/\s/g, '')), /^たろうさんの2026年4\/5問正解最高!$/);
     await inspect(friend.page, `${id}-13-result`, 'scrolls');
-    const join = await byName(friend.page, '自分も参加する').boundingBox();
+    const join = await byName(friend.page, '次は自分が出題する').boundingBox();
     assert.ok(join!.y + join!.height <= SIZES[size].viewport.height, '結果の主ボタンが最初の画面に収まる');
     await press(friend.page, '結果をシェア');
     const shared = (await xLink(friend.page)).searchParams.get('text')!;
     assert.equal(shared, 'たろうの2026年クイズ、5問中4問正解。何問わかる？');
     assert.equal((await xLink(friend.page)).searchParams.get('url'), url);
     await closeSheet(friend.page);
-    await press(friend.page, '自分も参加する');
+    await press(friend.page, '次は自分が出題する');
     await make(friend.page, 'はな');
     assert.deepEqual(events(friend.hits).filter((event) => event !== 'pv'), ['visitor', 'src_quiz', 'open', 'answered', 'make_start', 'made', 'loop']);
 
@@ -246,7 +254,7 @@ const tests: Record<string, Test> = {
   '戻る、続きから、最初から、選び直し': async (browser) => {
     const { page, errors } = await open(browser);
     await page.goto(SITE_URL);
-    await press(page, '0円で今すぐ始める');
+    await press(page, '友達に出題する');
     await titled(page, QUESTIONS[0]!);
     await press(page, 'ソファ');
     await titled(page, QUESTIONS[1]!);
@@ -258,7 +266,7 @@ const tests: Record<string, Test> = {
     await press(page, '戻る');
     await titled(page, QUESTIONS[0]!);
     await page.goBack();
-    await titled(page, '友達クイズで');
+    await titled(page, '何問わかる？');
     // 閉じて開き直しても続きから。
     await page.goto('about:blank');
     await page.goto(SITE_URL);
@@ -267,7 +275,7 @@ const tests: Record<string, Test> = {
     await page.reload();
     await titled(page, QUESTIONS[2]!);
     await press(page, '戻る');
-    await titled(page, '友達クイズで');
+    await titled(page, '何問わかる？');
     await press(page, '最初から');
     await titled(page, QUESTIONS[0]!);
     assert.equal(await page.locator('.card[aria-pressed=true]').count(), 0);
@@ -277,7 +285,7 @@ const tests: Record<string, Test> = {
   '自分で入力、質問の変更、自分で質問を作る、編集': async (browser, engine) => {
     const { page, errors } = await open(browser);
     await page.goto(SITE_URL);
-    await press(page, '0円で今すぐ始める');
+    await press(page, '友達に出題する');
     await press(page, '自分で入力');
     await page.getByLabel('答え').fill('カメラ');
     await press(page, '次へ');
@@ -379,19 +387,19 @@ const tests: Record<string, Test> = {
   '数えない条件と、カウンターの停止': async (browser) => {
     const robot = await open(browser);
     await robot.page.goto(SITE_URL);
-    await press(robot.page, '0円で今すぐ始める');
+    await press(robot.page, '友達に出題する');
     await make(robot.page, 'ろぼ');
     assert.deepEqual(robot.hits, []);
     const muted = await open(browser, { counted: true });
     await muted.page.goto(`${SITE_URL}?notrack=1`);
     assert.equal(muted.page.url(), SITE_URL);
     await muted.page.goto(SITE_URL);
-    await press(muted.page, '0円で今すぐ始める');
+    await press(muted.page, '友達に出題する');
     await titled(muted.page, QUESTIONS[0]!);
     assert.deepEqual(muted.hits, []);
     const down = await open(browser, { counted: true, counter: 'down' });
     await down.page.goto(SITE_URL);
-    await press(down.page, '0円で今すぐ始める');
+    await press(down.page, '友達に出題する');
     await make(down.page, 'おちてる');
     assert.ok(down.hits.length > 0);
     assert.deepEqual(down.errors, []);
@@ -405,7 +413,7 @@ const tests: Record<string, Test> = {
       await titled(page, 'ご利用いただけません');
     }
     await inspect(page, `${engine}-390-18-broken`);
-    await press(page, '今すぐ始める');
+    await press(page, '友達に出題する');
     await titled(page, QUESTIONS[0]!);
     // 同じタブに別のクイズを貼り付けても切り替わる。
     const nasty = '<img src=x onerror=alert(1)>';
@@ -437,7 +445,7 @@ const tests: Record<string, Test> = {
       },
     });
     await page.goto(SITE_URL);
-    await press(page, '0円で今すぐ始める');
+    await press(page, '友達に出題する');
     await make(page, 'むかし');
     const link = await openShare(page);
     assert.match(link, /#1p/);
@@ -460,7 +468,7 @@ const tests: Record<string, Test> = {
       },
     });
     await page.goto(SITE_URL);
-    await press(page, '0円で今すぐ始める');
+    await press(page, '友達に出題する');
     await make(page, 'おくる');
     const link = await openShare(page);
     await press(page, 'その他');
@@ -499,7 +507,7 @@ const tests: Record<string, Test> = {
       await page.keyboard.press('Enter');
     }
     await page.locator('.score').waitFor();
-    assert.equal(await byName(page, '0円で今すぐ始める').count(), 1);
+    assert.equal(await byName(page, '友達に出題する').count(), 1);
   },
 
   '動きを減らす設定では、動かず、勝手に進まない': async (browser) => {

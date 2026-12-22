@@ -153,14 +153,14 @@ function renderTop(draft: Draft | null): void {
     h(
       'div',
       { class: 'stack' },
-      heading(nb('友達クイズで'), nb('1年を振り返ろう')),
-      h('p', { class: 'sub' }, '料金は¥0。登録もいりません。'),
+      heading(nb('私のこと、'), h('br'), nb('何問わかる？')),
+      h('p', { class: 'sub' }, `${YEAR}年の自分を${TOTAL}問のクイズに`),
       unfinished
         ? startButton('続きから', () => {
             const step = nextStep(draft);
             go(step < TOTAL ? { view: 'make', step } : { view: 'name' });
           })
-        : startButton('0円で今すぐ始める'),
+        : startButton('友達に出題する'),
       unfinished
         ? button('最初から', 'btn btn-sub', start)
         : made
@@ -598,7 +598,7 @@ function renderBroken(reason: 'broken' | 'version'): void {
         reason === 'version' ? 'ページを再読み込みしてください。' : 'リンクに問題がある可能性があります。',
       ),
     ),
-    startButton('今すぐ始める'),
+    startButton('友達に出題する'),
     footer(),
   );
 }
@@ -767,7 +767,7 @@ function renderResult(current: Play): void {
           ? button([icon('share'), 'シェア'], 'btn btn-main', () =>
               openShare(inviteText(quiz.name), quizUrl(location.origin, hash), () => tracker.hit('share')),
             )
-          : button(kind === 'sample' ? ['0円で今すぐ始める', icon('next')] : '自分も参加する', 'btn btn-main', join),
+          : button(kind === 'sample' ? ['友達に出題する', icon('next')] : '次は自分が出題する', 'btn btn-main', join),
         kind === 'received' &&
           button('結果をシェア', 'btn btn-sub', () =>
             openShare(resultText(quiz.name, score), quizUrl(location.origin, hash), () => undefined),

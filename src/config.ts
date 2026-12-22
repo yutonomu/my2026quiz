@@ -17,7 +17,7 @@ export const ABACUS_NAMESPACE = 'my2026quiz-egrmwi';
 export const LAUNCH_DATE = '20261222';
 /** 制作の開始と、公開の時刻。技術の判定に使う。 */
 export const STARTED_AT = '2026-12-22T13:14:23+09:00';
-export const PUBLISHED_AT: string | null = null;
+export const PUBLISHED_AT: string | null = '2026-12-22T13:29:33+09:00';
 
 /** 文字数は JavaScript の length（UTF-16）で数える。input の maxlength と同じ数え方。 */
 export const LIMITS = {

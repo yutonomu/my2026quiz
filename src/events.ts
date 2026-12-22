@@ -23,7 +23,7 @@ export const EVENT_LABELS: Record<EventName, string> = {
   pv: '画面の表示',
   visitor: '初めての訪問',
   return: '別の日の再訪',
-  make_start: '作り始めた',
+  make_start: '始めるを押した',
   made: 'リンクができた',
   share: '送るボタン',
   open: 'クイズを開いた',

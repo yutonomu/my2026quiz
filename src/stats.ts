@@ -1,4 +1,4 @@
-import './style.css';
+import './stats.css';
 import { ABACUS_NAMESPACE, LAUNCH_DATE, PUBLISHED_AT, STARTED_AT } from './config.ts';
 import { readTable, type Cache, type Table } from './counter.ts';
 import { h } from './dom.ts';

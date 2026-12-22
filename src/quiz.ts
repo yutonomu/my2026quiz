@@ -80,15 +80,23 @@ export function callName(name: string): string {
   return /(さん|ちゃん|くん|さま|様|君|氏|先生|先輩)$/.test(name) ? name : `${name}さん`;
 }
 
-export function scoreComment(score: number, name: string): string {
-  const who = callName(name);
-  const comments = [
-    `まさかの0点。ここから${who}に詳しくなれます。`,
-    `1問正解。${who}に、今年の話を聞いてみよう。`,
-    `まだ知らない${who}がいました。`,
-    `半分以上わかりました。${who}をちゃんと見ていますね。`,
-    `あと1問！ かなりの${who}通です。`,
-    `満点！ 本人より${who}に詳しいかも。`,
-  ];
-  return comments[score] ?? '';
+export function scoreComment(score: number): string {
+  return score <= 1 ? 'イマイチ' : score <= 3 ? 'イイネ!' : '最高!';
+}
+
+/** 候補の残りから、はずれを2つ選ぶ。 */
+export function pickWrongs(candidates: readonly string[], answer: string, random?: () => number): [string, string] {
+  const [first, second] = shuffle(
+    candidates.filter((text) => compareKey(text) !== compareKey(answer)),
+    random,
+  );
+  return [first ?? '', second ?? ''];
+}
+
+/** 丸いアイコンに出す1文字。絵文字も途中で切らない。 */
+export function initialOf(name: string): string {
+  if (typeof Intl.Segmenter === 'function') {
+    for (const { segment } of new Intl.Segmenter('ja').segment(name)) return segment;
+  }
+  return Array.from(name)[0] ?? '';
 }

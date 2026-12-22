@@ -6,8 +6,9 @@ export const BASE_PATH = '/my2026quiz/';
 export const SITE_URL = SITE_ORIGIN + BASE_PATH;
 
 export const SITE_TITLE = `${YEAR}年のわたしクイズ`;
-export const SITE_DESCRIPTION =
-  '今年の自分についての3択クイズを5問作って、友だちに送ろう。登録なし・無料。1〜2分で作れます。';
+/** 検索結果とリンクのカードに出る文。 */
+export const CARD_TITLE = `何問わかる？｜${SITE_TITLE}`;
+export const SITE_DESCRIPTION = '友達クイズで1年を振り返ろう。料金は¥0。登録もいりません。';
 
 /** 回数カウンター。名前空間は推測されにくいよう、末尾をランダムな英数字にしている。 */
 export const ABACUS_ORIGIN = 'https://abacus.jasoncameron.dev';

@@ -6,7 +6,7 @@ import { LIMITS } from '../src/config.ts';
 import { inflateRaw } from '../src/inflate.ts';
 import type { Quiz } from '../src/quiz.ts';
 import { quizUrl } from '../src/share.ts';
-import { TEMPLATES } from '../src/templates.ts';
+import { DEFAULT_TEMPLATE_IDS, questionTextById, TEMPLATES } from '../src/templates.ts';
 
 const quiz: Quiz = {
   name: 'たろう',
@@ -73,6 +73,15 @@ test('公開した版1のリンクは、これからも開ける', () => {
   // この文字列は変えない。読めなくなったら、送信ずみのリンクが壊れたということ。
   const published = '1dJY_LDsFQEIbfZdZnw8LLNH2YmWLh3liUkJQgcQsWjaQOXubXgxWP4ExtZv75880tIHAK6YKbZIKgYsgljde8Q4aKw_k9sV643hqcuMxSaIKqIUiOKIYsVcgO0R7R1XPvi33dFy4_kjInRKk20MO2ijwDL8GxLmMBz4qBX3n8XNOS9c78H7XkG2ToyVLfIW0dU_N3jHouWUHqahl6TmfgegltvQO24I2iFf_FN13lpGkkZRr3KQzDHw8whpt';
   assert.deepEqual(decodeQuiz(published), { ok: true, quiz });
+});
+
+test('用意した質問は番号で入り、元の文に戻る', async () => {
+  const texts = [...DEFAULT_TEMPLATE_IDS, 30, 39, 50].map((id) => questionTextById(id)!);
+  for (let i = 0; i + 5 <= texts.length; i++) {
+    const value: Quiz = { name: 'はな', questions: texts.slice(i, i + 5).map((q) => ({ q, a: 'あ', w: ['い', 'う'] })) };
+    await roundTrip(value);
+    assert.ok((await encodeQuiz(value)).length < 120, '質問の文はリンクに入らない');
+  }
 });
 
 test('知らない版のリンクは「壊れた」と区別する', async () => {

@@ -1,0 +1,185 @@
+:root {
+  color-scheme: light;
+  --ink: #14121f;
+  --ink-soft: #5c5a68;
+  --line: #dddbe4;
+  --good: #0a7a42;
+  --bad: #cf1f37;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  color: var(--ink);
+  background: #f1f0f5;
+  font: 400 16px/1.5 -apple-system, BlinkMacSystemFont, 'Hiragino Sans', Roboto, 'Noto Sans JP', 'Yu Gothic UI', sans-serif;
+  overflow-wrap: anywhere;
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+h1 {
+  font-size: 1.6rem;
+}
+
+h2 {
+  font-size: 1.1rem;
+}
+
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.help {
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+}
+
+
+.stats main {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 20px 16px 48px;
+  display: grid;
+  gap: 24px;
+}
+
+.stats main > * {
+  min-width: 0;
+}
+
+.stats section {
+  display: grid;
+  gap: 12px;
+}
+
+.stats section > * {
+  min-width: 0;
+}
+
+.judgements {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+}
+
+.judgement {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  padding: 14px 16px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.judgement-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.judgement-value {
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.verdict {
+  padding: 0 10px;
+  border: 1px solid currentcolor;
+  border-radius: 12px;
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.verdict-pass {
+  color: var(--good);
+}
+
+.verdict-fail,
+.verdict-unknown {
+  color: var(--bad);
+}
+
+.table-scroll {
+  overflow-x: auto;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.stats table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.stats th,
+.stats td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.stats thead th {
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.stats th:first-child {
+  position: sticky;
+  left: 0;
+  background: #fff;
+  text-align: left;
+}
+
+.stats tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.stats .total > * {
+  border-bottom: 2px solid var(--ink);
+  font-weight: 700;
+}
+
+.stats .missing {
+  color: var(--bad);
+  font-size: 0.8rem;
+}
+
+.stats .scroll-hint {
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+}
+
+.stats-body {
+  display: grid;
+  gap: 28px;
+}
+
+.stats-body > * {
+  min-width: 0;
+}
+
+.stats h3 {
+  margin: 0;
+  font-size: 1rem;
+}

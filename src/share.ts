@@ -1,12 +1,12 @@
-import { BASE_PATH, SITE_TITLE, YEAR } from './config.ts';
+import { BASE_PATH, YEAR } from './config.ts';
 
 /** 共有文に入れるのは名前と点数だけ。質問・正解・はずれは引数に取らない。 */
 export function inviteText(name: string): string {
-  return `${YEAR}年の「${name}」クイズを作ったよ。全5問、何問わかる？`;
+  return `${name}の${YEAR}年クイズ、何問わかる？`;
 }
 
 export function resultText(name: string, score: number): string {
-  return `${YEAR}年の「${name}」クイズ、5問中${score}問正解でした！ あなたは何問わかる？ #${SITE_TITLE}`;
+  return `${name}の${YEAR}年クイズ、5問中${score}問正解。何問わかる？`;
 }
 
 export function quizUrl(origin: string, hash: string): string {

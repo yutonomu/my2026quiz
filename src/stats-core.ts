@@ -103,7 +103,7 @@ function judgeRatio(
   const denominator = bottom.reduce((total, sum) => total + sum.value, 0);
   const note =
     id === 'idea'
-      ? '（リンクができた＋答え終えた）÷（作り始めた＋クイズを開いた）。合格は30%。'
+      ? '（リンクができた＋答え終えた）÷（始めるを押した＋クイズを開いた）。合格は30%。'
       : '作り返した ÷ 答え終えた。合格ラインは置いていない。';
   const base = { id, title, provisional } as const;
   if (![...top, ...bottom].every((sum) => sum.complete)) {

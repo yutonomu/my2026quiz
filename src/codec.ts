@@ -11,7 +11,7 @@
 import { LIMITS } from './config.ts';
 import { inflateRaw } from './inflate.ts';
 import { cleanText, validateQuiz, type Quiz } from './quiz.ts';
-import { templateById, templateIdByText } from './templates.ts';
+import { questionTextById, templateIdByText } from './templates.ts';
 
 export const CURRENT_VERSION = '1';
 const CHECK_LENGTH = 5;
@@ -96,7 +96,7 @@ function decodeV1(body: string): Quiz | null {
   if (!Array.isArray(data) || data.length !== 2 || !Array.isArray(data[1])) return null;
   const questions = (data[1] as unknown[]).map((item) =>
     Array.isArray(item) && typeof item[0] === 'number'
-      ? [templateById(item[0])?.text, ...(item as unknown[]).slice(1)]
+      ? [questionTextById(item[0]), ...(item as unknown[]).slice(1)]
       : item,
   );
   return validateQuiz(data[0], questions);

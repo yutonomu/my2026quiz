@@ -1,8 +1,9 @@
 import { defineConfig, type Plugin } from 'vite';
-import { ABACUS_ORIGIN, BASE_PATH, SITE_DESCRIPTION, SITE_TITLE, SITE_URL } from './src/config.ts';
+import { ABACUS_ORIGIN, BASE_PATH, CARD_TITLE, SITE_DESCRIPTION, SITE_TITLE, SITE_URL } from './src/config.ts';
 
 const values: Record<string, string> = {
   TITLE: SITE_TITLE,
+  CARD_TITLE,
   DESCRIPTION: SITE_DESCRIPTION,
   SITE_URL,
   BASE: BASE_PATH,

@@ -1,12 +1,23 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { LIMITS } from '../src/config.ts';
-import { checkItem, draftToQuiz, loadDraft, newDraft, saveDraft, type Draft } from '../src/draft.ts';
-import { callName, choicesOf, cleanText, scoreComment, scoreQuiz, shuffle, validateQuiz } from '../src/quiz.ts';
+import {
+  answerItem,
+  candidatesOf,
+  checkAnswers,
+  draftToQuiz,
+  itemFromTemplate,
+  loadDraft,
+  newDraft,
+  nextStep,
+  saveDraft,
+  type Draft,
+} from '../src/draft.ts';
+import { newPlay, savePlay } from '../src/play-state.ts';
+import { callName, choicesOf, cleanText, initialOf, pickWrongs, scoreComment, scoreQuiz, shuffle, validateQuiz } from '../src/quiz.ts';
 import { SAMPLE_QUIZ } from '../src/sample.ts';
 import { inviteText, lineShareUrl, resultText, xShareUrl } from '../src/share.ts';
 import { createStore } from '../src/storage.ts';
-import { DEFAULT_TEMPLATE_IDS, TEMPLATES } from '../src/templates.ts';
+import { DEFAULT_TEMPLATE_IDS, questionTextById, TEMPLATES } from '../src/templates.ts';
 import { memoryStorage } from './helpers.ts';
 
 test('採点：正解の数を数える', () => {
@@ -31,10 +42,26 @@ test('選択肢：3つがそろい、正解の位置が偏らない', () => {
   assert.deepEqual(source, [1, 2, 3], '元の配列は変えない');
 });
 
-test('点数ごとに別の一言がある', () => {
-  const comments = [0, 1, 2, 3, 4, 5].map((score) => scoreComment(score, 'たろう'));
-  assert.equal(new Set(comments).size, 6);
-  assert.ok(comments.every((comment) => comment.length > 0));
+test('点数の一言は3段階', () => {
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map(scoreComment), ['イマイチ', 'イマイチ', 'イイネ!', 'イイネ!', '最高!', '最高!']);
+});
+
+test('はずれは、候補の残りから正解と違うものを2つ選ぶ', () => {
+  const candidates = ['スマホ', '洗濯機', '自転車', 'コート', 'ソファ', 'ゲーム機'];
+  const seen = new Set<string>();
+  for (let i = 0; i < 300; i++) {
+    const [first, second] = pickWrongs(candidates, 'スマホ');
+    assert.ok(first !== second && first !== 'スマホ' && second !== 'スマホ');
+    assert.ok(candidates.includes(first) && candidates.includes(second));
+    seen.add(first).add(second);
+  }
+  assert.equal(seen.size, 5, '残りのどれも選ばれる');
+  assert.ok(!pickWrongs(['ＡＢＣ', 'い', 'う'], 'abc').includes('ＡＢＣ'), '全角と半角の違いだけの答えは選ばない');
+});
+
+test('丸いアイコンの1文字は、絵文字も途中で切れない', () => {
+  assert.equal(initialOf('たろう'), 'た');
+  assert.equal(initialOf('👨‍👩‍👧家'), '👨‍👩‍👧');
 });
 
 test('敬称を重ねない', () => {
@@ -43,17 +70,37 @@ test('敬称を重ねない', () => {
   assert.equal(callName('山田先生'), '山田先生');
 });
 
-test('質問のひな形：20問以上、番号と文が重ならず、上限に収まり、おまかせの候補が足りる', () => {
+test('質問：20問以上、番号と文が重ならず、候補は6つで上限に収まる', () => {
   assert.ok(TEMPLATES.length >= 20);
   assert.equal(new Set(TEMPLATES.map(({ id }) => id)).size, TEMPLATES.length);
   assert.equal(new Set(TEMPLATES.map(({ text }) => text)).size, TEMPLATES.length);
-  assert.equal(DEFAULT_TEMPLATE_IDS.length, LIMITS.questions);
-  for (const { text, wrongs, example } of TEMPLATES) {
+  for (const { text, phrases, choices } of TEMPLATES) {
+    assert.equal(phrases.join(''), text);
+    assert.ok(phrases.every((phrase) => phrase.length <= 9), text);
     assert.equal(cleanText(text), text);
-    assert.ok(text.length <= LIMITS.question, text);
-    assert.ok(new Set([example, ...wrongs]).size >= 5, text);
-    for (const wrong of wrongs) assert.ok(wrong.length > 0 && wrong.length <= LIMITS.choice, wrong);
+    assert.ok(text.length <= 18, text);
+    assert.equal(choices.length, 6, text);
+    assert.equal(checkAnswers(choices), null, text);
+    for (const choice of choices) assert.ok(cleanText(choice) === choice && choice.length <= 12, choice);
   }
+  assert.ok(TEMPLATES.filter(({ text }) => text.includes('今年いちばん')).length <= 1, '同じ言い回しを続けない');
+});
+
+test('最初の5問', () => {
+  assert.deepEqual(DEFAULT_TEMPLATE_IDS.map((id) => questionTextById(id)), [
+    '今年いちばん高かった買い物は？',
+    '今年ハマった食べ物は？',
+    '休みの日、何してる？',
+    '口ぐせは？',
+    '来年やりたいことは？',
+  ]);
+});
+
+test('最初の版の番号（1〜24）は使い回さず、質問の文も残っている', () => {
+  assert.ok(TEMPLATES.every(({ id }) => id > 24));
+  for (let id = 1; id <= 24; id++) assert.ok(questionTextById(id), String(id));
+  assert.equal(questionTextById(1), '今年いちばんお金を使ったものは？');
+  assert.equal(questionTextById(24), '来年いちばんやりたいことは？');
 });
 
 test('見本のクイズは、受け取れる形になっている', () => {
@@ -61,33 +108,67 @@ test('見本のクイズは、受け取れる形になっている', () => {
   assert.deepEqual(validateQuiz(SAMPLE_QUIZ.name, rows), SAMPLE_QUIZ);
 });
 
-test('入力もれと、同じ選択肢を見つける', () => {
-  const item = { t: 1, q: '質問', a: '', w1: '', w2: '' };
-  assert.equal(checkItem(item)?.field, 'a');
-  assert.equal(checkItem({ ...item, a: '　' })?.field, 'a');
-  assert.equal(checkItem({ ...item, a: 'あ' })?.field, 'w1');
-  assert.equal(checkItem({ ...item, a: 'あ', w1: 'い' })?.field, 'w2');
-  assert.equal(checkItem({ ...item, a: 'ABC', w1: 'ａｂｃ', w2: 'い' })?.field, 'w1');
-  assert.equal(checkItem({ ...item, a: 'あ', w1: 'い', w2: ' い ' })?.field, 'w2');
-  assert.equal(checkItem({ ...item, a: 'あ', w1: 'い', w2: 'う' }), null);
+test('答えを1つ選ぶだけで、はずれまで決まる', () => {
+  const item = answerItem(itemFromTemplate(25), 'スマホ');
+  assert.equal(item.a, 'スマホ');
+  assert.equal(checkAnswers([item.a, ...item.w]), null);
+  assert.equal(answerItem(item, 'スマホ'), item, '同じ答えを選び直しても、はずれは変わらない');
+  const typed = answerItem(itemFromTemplate(25), ' カメラ ');
+  assert.equal(typed.a, 'カメラ');
+  assert.ok(typed.w.every((text) => candidatesOf(typed).includes(text)));
 });
 
-test('作りかけは保存され、壊れた保存内容は無視する', () => {
+test('自分で書いた質問は、3つの中から正解を選び直せる', () => {
+  const own = { t: null, q: '質問', a: 'あ', w: ['い', 'う'] as [string, string] };
+  assert.deepEqual(candidatesOf(own), ['あ', 'い', 'う']);
+  const changed = answerItem(own, 'う');
+  assert.equal(changed.a, 'う');
+  assert.deepEqual([...changed.w].sort(), ['あ', 'い']);
+});
+
+test('入力もれと、同じ答えを見つける', () => {
+  assert.equal(checkAnswers(['', '', ''])?.index, 0);
+  assert.equal(checkAnswers(['あ', '　', 'う'])?.index, 1);
+  assert.equal(checkAnswers(['ABC', 'い', 'ａｂｃ'])?.index, 2);
+  assert.equal(checkAnswers(['あ', 'い', 'う']), null);
+});
+
+test('作りかけは保存され、続きの場所が分かる。壊れた保存内容は無視する', () => {
   const storage = memoryStorage();
-  const draft: Draft = { ...newDraft('たろう'), picked: true, step: 2 };
-  draft.items[0]!.a = '旅行';
+  const draft: Draft = newDraft();
+  assert.equal(nextStep(draft), 0);
+  draft.items[0] = answerItem(draft.items[0]!, 'スマホ');
+  draft.items[1] = answerItem(draft.items[1]!, 'カレーうどん');
   saveDraft(createStore(() => storage), draft);
-  assert.deepEqual(loadDraft(createStore(() => storage)), draft);
-  for (const broken of ['', '{', 'null', '[]', '{"name":1}', '{"name":"a","items":[]}', '{"name":"a","items":[1,2,3,4,5]}']) {
-    storage.setItem('my2026quiz:draft', broken);
+  const loaded = loadDraft(createStore(() => storage))!;
+  assert.deepEqual(loaded, draft);
+  assert.equal(nextStep(loaded), 2);
+  draft.items = draft.items.map((item) => answerItem(item, 'なにか'));
+  assert.equal(nextStep(draft), 5);
+  for (const broken of ['', '{', 'null', '[]', '{"name":1}', '{"items":[]}', '{"items":[1,2,3,4,5]}', '{"items":[null,null,null,null,null]}']) {
+    storage.setItem('my2026quiz:draft2', broken);
     assert.equal(loadDraft(createStore(() => storage)), null, broken);
   }
 });
 
+test('答えている途中で読み込み直しても、続きから答えられる', () => {
+  const store = createStore(memoryStorage);
+  const play = newPlay(store, 'abc', 'received', SAMPLE_QUIZ);
+  play.picks.push(play.choices[0]![1]!, play.choices[1]![0]!);
+  savePlay(store, play);
+  assert.deepEqual(newPlay(store, 'abc', 'received', SAMPLE_QUIZ).picks, play.picks);
+  assert.deepEqual(newPlay(store, 'other', 'received', SAMPLE_QUIZ).picks, [], '別のクイズには持ち込まない');
+  for (const broken of ['{', '{"hash":"abc","picks":["ない答え"]}', '{"hash":"abc","picks":[1]}', '{"hash":"abc","picks":5}']) {
+    store.set('play', broken);
+    assert.deepEqual(newPlay(store, 'abc', 'received', SAMPLE_QUIZ).picks, []);
+  }
+});
+
 test('共有文に、質問も正解もはずれも入らない', () => {
-  const draft = newDraft('たろう');
-  draft.items.forEach((item, i) => Object.assign(item, { a: `ひみつ${i}`, w1: `うそ${i}`, w2: `だまし${i}` }));
+  const draft = { ...newDraft(), name: 'たろう' };
+  draft.items.forEach((item, i) => Object.assign(item, { a: `ひみつ${i}`, w: [`うそ${i}`, `だまし${i}`] }));
   const quiz = draftToQuiz(draft);
+  assert.equal(inviteText(quiz.name), 'たろうの2026年クイズ、何問わかる？');
   for (const text of [inviteText(quiz.name), resultText(quiz.name, 3)]) {
     for (const { q, a, w } of quiz.questions) {
       for (const secret of [q, a, ...w]) assert.ok(!text.includes(secret));

@@ -47,7 +47,7 @@ test('点数の一言は3段階', () => {
 });
 
 test('はずれは、候補の残りから正解と違うものを2つ選ぶ', () => {
-  const candidates = ['スマホ', '洗濯機', '自転車', 'コート', 'ソファ', 'ゲーム機'];
+  const candidates = ['スマホ', 'パソコン', 'ゲーム機', '服', 'バッグ', '旅行'];
   const seen = new Set<string>();
   for (let i = 0; i < 300; i++) {
     const [first, second] = pickWrongs(candidates, 'スマホ');

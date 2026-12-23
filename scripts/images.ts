@@ -40,7 +40,7 @@ const ogp = `<!doctype html><meta charset="utf-8"><style>
 <div class="cards">
   <span class="back" style="background:#ff9bbd;transform:rotate(12deg) translate(16px,4px)"></span>
   <span class="back" style="background:#ffc53d;transform:rotate(6deg) translate(8px,0)"></span>
-  <div class="card"><b>休みの日、何してる？</b>${option('A', 'サウナ')}${option('B', '昼まで寝てる', true)}${option('C', 'カフェめぐり')}</div>
+  <div class="card"><b>休みの日、何してる？</b>${option('A', 'ゲーム')}${option('B', '寝てる', true)}${option('C', 'カフェ')}</div>
 </div>`;
 
 const browser = await chromium.launch({ channel: 'chrome' });

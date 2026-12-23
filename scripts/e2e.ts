@@ -15,7 +15,7 @@ import { EVENTS } from '../src/events.ts';
 import { jstDate } from '../src/jst.ts';
 
 const live = process.argv.includes('--live');
-const shots = new URL(`../.artifacts/v3/${live ? 'live' : 'local'}/`, import.meta.url);
+const shots = new URL(`../.artifacts/v4/${live ? 'live' : 'local'}/`, import.meta.url);
 rmSync(shots, { recursive: true, force: true });
 mkdirSync(shots, { recursive: true });
 const axeSource = readFileSync(new URL('../node_modules/axe-core/axe.min.js', import.meta.url), 'utf8');
@@ -90,7 +90,7 @@ const titled = (page: Page, text: string): Promise<void> => page.locator('h1').f
 const xLink = async (page: Page): Promise<URL> => new URL((await page.getByRole('link', { name: 'X' }).getAttribute('href'))!);
 
 const QUESTIONS = ['今年いちばん高かった買い物は？', '今年ハマった食べ物は？', '休みの日、何してる？', '口ぐせは？', '来年やりたいことは？'];
-const ANSWERS = ['自転車', 'グミ', '昼まで寝てる', 'まあいっか', 'ひとり旅'];
+const ANSWERS = ['パソコン', 'グミ', '寝てる', 'それな', '旅行'];
 
 /** 1画面に収まるか、はみ出し、押せる大きさ、読み上げとコントラストを確かめて撮る。 */
 async function inspect(page: Page, name: string, fits: 'fits' | 'scrolls' = 'fits'): Promise<void> {
@@ -256,7 +256,7 @@ const tests: Record<string, Test> = {
     await page.goto(SITE_URL);
     await press(page, '友達に出題する');
     await titled(page, QUESTIONS[0]!);
-    await press(page, 'ソファ');
+    await press(page, 'バッグ');
     await titled(page, QUESTIONS[1]!);
     await press(page, 'グミ');
     await titled(page, QUESTIONS[2]!);

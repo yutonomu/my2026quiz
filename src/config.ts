@@ -48,6 +48,8 @@ export const ABACUS_NAMESPACE = 'my2026quiz-egrmwi';
 
 /** 集計の開始日（日本時間）。公開日を1日目として7日間を「届け方」の判定に使う。 */
 export const LAUNCH_DATE = '20261222';
+/** 投稿ごとの入口と「どこでやめたか」を数え始めた日。これより前の日は数えていない。 */
+export const DETAIL_SINCE = '20261227';
 /** 制作の開始と、公開の時刻。技術の判定に使う。 */
 export const STARTED_AT = '2026-12-22T13:14:23+09:00';
 export const PUBLISHED_AT: string | null = '2026-12-22T13:29:33+09:00';

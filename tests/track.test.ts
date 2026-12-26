@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { ABACUS_NAMESPACE, BASE_PATH, SITE_ORIGIN } from '../src/config.ts';
 import { EVENTS, type EventName } from '../src/events.ts';
 import { createStore, type Store } from '../src/storage.ts';
-import { blockReason, createTracker, sourceEvent, type TrackEnv } from '../src/track.ts';
+import { blockReason, createTracker, isFromX, sourceEvent, type TrackEnv } from '../src/track.ts';
 import { memoryStorage } from './helpers.ts';
 
 const DAY1 = Date.parse('2026-12-22T12:00:00+09:00');
@@ -15,6 +15,7 @@ function setup(options: Partial<TrackEnv> = {}): { env: TrackEnv; urls: string[]
     origin: SITE_ORIGIN,
     pathname: BASE_PATH,
     search: '',
+    referrer: '',
     webdriver: false,
     store: createStore(memoryStorage),
     now: () => DAY1,
@@ -104,9 +105,46 @@ test('入口の分け方', () => {
   assert.equal(sourceEvent('?s=line', false), 'src_line');
   assert.equal(sourceEvent('?s=quiz', false), 'src_quiz');
   assert.equal(sourceEvent('', true), 'src_quiz');
-  assert.equal(sourceEvent('?s=x', true), 'src_quiz');
+  assert.equal(sourceEvent('?s=x', true), 'src_x', 'クイズのリンクでも、付けた印を優先する');
+  assert.equal(sourceEvent('?s=x2', false), 'src_x2');
+  assert.equal(sourceEvent('?s=x2', true), 'src_x2');
+  assert.equal(sourceEvent('?s=x3', true), 'src_x3');
+  assert.equal(sourceEvent('?s=x4', false), 'src_other');
   assert.equal(sourceEvent('', false), 'src_other');
   assert.equal(sourceEvent('?s=pv', false), 'src_other');
+});
+
+test('X のリンクから来たかは、リンク元で見る。URL は送らない', () => {
+  for (const url of ['https://t.co/abc', 'https://x.com/', 'https://www.twitter.com/a', 'https://mobile.twitter.com/']) assert.ok(isFromX(url), url);
+  for (const url of ['', 'こわれた', 'https://example.com/?u=t.co', 'https://not-x.com/', 'https://t.co.example.com/']) assert.ok(!isFromX(url), url);
+  const { env, events, urls } = setup({ referrer: 'https://t.co/himitsu' });
+  createTracker(env).visit(true);
+  assert.deepEqual(events(), ['visitor', 'src_quiz', 'ref_x']);
+  assert.ok(urls.every((url) => !url.includes('himitsu')));
+});
+
+test('答えた問題は、同じクイズなら解き直しても1回ずつ', () => {
+  const { env, events } = setup();
+  const tracker = createTracker(env);
+  for (const step of [1, 2, 1, 2, 3]) tracker.played('a', step);
+  tracker.played('b', 1);
+  assert.deepEqual(events(), ['play_1', 'play_2', 'play_3', 'play_1']);
+  tracker.answered('a');
+  tracker.played('a', 4);
+  assert.deepEqual(events().slice(4), ['answered'], '答え終えたあとの解き直しは数えない');
+});
+
+test('作る途中は、戻って選び直しても1回ずつ。新しく始めたら数え直す', () => {
+  const { env, events } = setup();
+  const tracker = createTracker(env);
+  tracker.makeStepped(3);
+  assert.deepEqual(events(), [], '数え始める前からの作りかけは数えない');
+  tracker.makeStarted();
+  for (const step of [1, 2, 1, 2, 3, 4, 5]) tracker.makeStepped(step);
+  assert.deepEqual(events(), ['make_start', 'make_1', 'make_2', 'make_3', 'make_4', 'make_5']);
+  tracker.makeStarted();
+  tracker.makeStepped(1);
+  assert.deepEqual(events().slice(6), ['make_start', 'make_1']);
 });
 
 test('同じクイズは1回だけ数え、作り返しは答えたあとの1回だけ', () => {

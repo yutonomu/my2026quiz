@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BATCH_INTERVAL_MS, isSettled, readTable, type Cache, type Table } from '../src/counter.ts';
-import { EVENTS, type EventName } from '../src/events.ts';
+import { EVENTS, isMeasured, type EventName } from '../src/events.ts';
 import { addDays, dayRange, daysBetween, jstDate } from '../src/jst.ts';
-import { judge, sumCells, totalsOf, verdictLabel, type Judgement } from '../src/stats-core.ts';
+import { formatDayCell, funnelsOf, judge, sumCells, totalsOf, verdictLabel, type Judgement } from '../src/stats-core.ts';
 
 const LAUNCH = '20261222';
 
@@ -59,6 +59,18 @@ test('届け方：公開から7日間だけを数え、100人で合格', () => {
   assert.equal(run(week, day(7)).reach.value, 99);
   assert.equal(run(tableOf({ [day(0)]: { visitor: null } }), day(9)).reach.verdict, 'unknown');
   assert.equal(run(tableOf({ [day(0)]: { visitor: null }, [day(1)]: { visitor: 100 } }), day(9)).reach.verdict, 'pass');
+});
+
+test('どこでやめたか：数え始めた日からの分だけで、前の段階との差を出す', () => {
+  const table = tableOf({
+    '20261226': { open: 50, answered: 20 },
+    '20261227': { open: 6, play_1: 5, play_2: 5, play_3: 3, play_4: 3, answered: 2, make_start: 4, make_1: null },
+    '20261228': { open: 4, play_1: 3, play_2: 1, play_3: 1, play_4: 1, answered: 1 },
+  });
+  const [play, make] = funnelsOf(table, '20261227');
+  assert.deepEqual(play!.steps.map(({ sum }) => sum.value), [10, 8, 6, 4, 4, 3]);
+  assert.deepEqual(play!.steps.map(({ lost }) => lost), [null, 2, 2, 2, 0, 1]);
+  assert.deepEqual(make!.steps.slice(1, 3).map(({ lost }) => lost), [null, null], '取得できなかった段階の前後は差を出さない');
 });
 
 test('案：30%で合格、分母0なら判定しない、100人未満は参考', () => {
@@ -132,7 +144,10 @@ test('読み取り：どの10秒間でも30回を超えず、公開から7日分
   const server = fakeServer(() => value(1));
   const days = dayRange(LAUNCH, addDays(LAUNCH, 6));
   const table = await readTable({ days, today: days[6]!, deadlineMs: 45_000, ...server.options });
-  assert.equal(server.log.length, 7 * EVENTS.length);
+  assert.equal(server.log.length, days.flatMap((day) => EVENTS.filter((event) => isMeasured(event, day))).length);
+  assert.equal(table[LAUNCH]!.play_1, 0, '数えていなかった日は読みに行かない');
+  assert.equal(formatDayCell(table, 'play_1', LAUNCH), '−');
+  assert.equal(formatDayCell(table, 'pv', LAUNCH), '1');
   for (const { at } of server.log) {
     assert.ok(server.log.filter((other) => other.at >= at && other.at < at + 10_000).length <= 30);
   }

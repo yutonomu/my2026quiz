@@ -11,6 +11,8 @@ export interface TrackEnv {
   origin: string;
   pathname: string;
   search: string;
+  /** リンク元の URL。X から来たかを見るだけで、どこにも送らない */
+  referrer: string;
   webdriver: boolean;
   store: Store;
   now: () => number;
@@ -30,11 +32,26 @@ export function blockReason(env: TrackEnv): BlockReason | null {
 
 export function sourceEvent(search: string, hasQuiz: boolean): EventName {
   const source = new URLSearchParams(search).get('s');
-  if (hasQuiz || source === 'quiz') return 'src_quiz';
+  // 印は投稿に載せる人が自分で付けるものなので、クイズのリンクでも印を優先する。
   if (source === 'x') return 'src_x';
+  if (source === 'x2') return 'src_x2';
+  if (source === 'x3') return 'src_x3';
   if (source === 'line') return 'src_line';
+  if (hasQuiz || source === 'quiz') return 'src_quiz';
   return 'src_other';
 }
+
+/** X の投稿のリンクは t.co を通る。アプリによってはリンク元が渡らないので、実際より少なめに出る。 */
+export function isFromX(referrer: string): boolean {
+  try {
+    return /^(t\.co|((www|mobile)\.)?(x|twitter)\.com)$/.test(new URL(referrer).hostname);
+  } catch {
+    return false;
+  }
+}
+
+const PLAY_EVENTS: readonly EventName[] = ['play_1', 'play_2', 'play_3', 'play_4'];
+const MAKE_EVENTS: readonly EventName[] = ['make_1', 'make_2', 'make_3', 'make_4', 'make_5'];
 
 export function createTracker(env: TrackEnv) {
   const blocked = blockReason(env) !== null;
@@ -61,6 +78,7 @@ export function createTracker(env: TrackEnv) {
         env.store.set('firstVisit', today);
         hit('visitor');
         hit(sourceEvent(env.search, hasQuiz));
+        if (isFromX(env.referrer)) hit('ref_x');
       } else if (first !== today && env.store.get('lastReturn') !== today) {
         env.store.set('lastReturn', today);
         hit('return');
@@ -72,6 +90,30 @@ export function createTracker(env: TrackEnv) {
       if (readList(env.store, 'opened').includes(quizKey)) return;
       addToList(env.store, 'opened', quizKey);
       hit('open');
+    },
+
+    /** step 問目（1〜）に答えた。同じクイズを解き直しても増えない。5問目は answered で数える。 */
+    played(quizKey: string, step: number): void {
+      const event = PLAY_EVENTS[step - 1];
+      const key = `${quizKey}:${step}`;
+      if (!event || readList(env.store, 'answered').includes(quizKey) || readList(env.store, 'played').includes(key)) return;
+      addToList(env.store, 'played', key);
+      hit(event);
+    },
+
+    makeStarted(): void {
+      env.store.set('makeStep', '0');
+      hit('make_start');
+    },
+
+    /** step 問目（1〜）の答えを決めた。戻って選び直しても増えない。 */
+    makeStepped(step: number): void {
+      const reached = env.store.get('makeStep');
+      // 数え始める前からの作りかけは、始めた数に入っていないので数えない。
+      if (reached === null || step <= Number(reached)) return;
+      env.store.set('makeStep', String(step));
+      const event = MAKE_EVENTS[step - 1];
+      if (event) hit(event);
     },
 
     answered(quizKey: string): void {

@@ -1,10 +1,10 @@
 import './stats.css';
-import { ABACUS_NAMESPACE, LAUNCH_DATE, PUBLISHED_AT, STARTED_AT } from './config.ts';
+import { ABACUS_NAMESPACE, DETAIL_SINCE, LAUNCH_DATE, PUBLISHED_AT, STARTED_AT } from './config.ts';
 import { readTable, type Cache, type Table } from './counter.ts';
 import { h } from './dom.ts';
-import { EVENT_LABELS, EVENTS } from './events.ts';
+import { EVENT_LABELS, EVENTS, type EventName } from './events.ts';
 import { dayRange, formatDay, jstDate } from './jst.ts';
-import { formatCell, formatSum, judge, totalsOf, verdictLabel, type Judgement } from './stats-core.ts';
+import { formatDayCell, formatSum, funnelsOf, judge, totalsOf, verdictLabel, type Judgement } from './stats-core.ts';
 import { createStore } from './storage.ts';
 
 const root = document.getElementById('stats')!;
@@ -43,8 +43,8 @@ function judgementCard(judgement: Judgement): HTMLElement {
 
 function draw(table: Table): void {
   const totals = totalsOf(table, days);
-  const cell = (value: number | null): HTMLElement =>
-    h('td', { class: value === null ? 'missing' : '' }, formatCell(value));
+  const cell = (event: EventName, day: string): HTMLElement =>
+    h('td', { class: table[day]![event] === null ? 'missing' : '' }, formatDayCell(table, event, day));
   body.replaceChildren(
     h(
       'section',
@@ -61,10 +61,39 @@ function draw(table: Table): void {
     h(
       'section',
       {},
+      h('h2', {}, 'どこでやめたか'),
+      h('p', { class: 'help' }, `${formatDay(DETAIL_SINCE)}から数えています。かっこの中は、前の段階から減った数です。`),
+      ...funnelsOf(table, DETAIL_SINCE).map(({ title, steps }) =>
+        h(
+          'div',
+          { class: 'table-scroll', tabindex: 0, role: 'region', 'aria-label': `どこでやめたか：${title}` },
+          h(
+            'table',
+            {},
+            h('caption', { class: 'sr' }, title),
+            h(
+              'tbody',
+              {},
+              ...steps.map(({ event, sum, lost }) =>
+                h(
+                  'tr',
+                  {},
+                  h('th', { scope: 'row' }, EVENT_LABELS[event]),
+                  h('td', { class: sum.complete ? '' : 'missing' }, `${formatSum(sum)}${lost ? `（-${lost}）` : ''}`),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+    h(
+      'section',
+      {},
       h('h2', {}, '合計'),
       h(
         'div',
-        { class: 'table-scroll' },
+        { class: 'table-scroll', tabindex: 0, role: 'region', 'aria-label': '合計の表' },
         h(
           'table',
           {},
@@ -106,7 +135,7 @@ function draw(table: Table): void {
             {},
             ...[...days]
               .reverse()
-              .map((day) => h('tr', {}, h('th', { scope: 'row' }, formatDay(day)), ...EVENTS.map((event) => cell(table[day]![event])))),
+              .map((day) => h('tr', {}, h('th', { scope: 'row' }, formatDay(day)), ...EVENTS.map((event) => cell(event, day)))),
           ),
         ),
       ),

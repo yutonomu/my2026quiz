@@ -1,6 +1,6 @@
 /** 集計と判定。stats.html と `npm run report` が同じ関数を使う。 */
 import type { Cell, Table } from './counter.ts';
-import { EVENTS, type EventName } from './events.ts';
+import { EVENTS, FUNNELS, isMeasured, type EventName } from './events.ts';
 import { addDays, daysBetween } from './jst.ts';
 
 export const REACH_DAYS = 7;
@@ -29,6 +29,26 @@ export function totalsOf(table: Table, days = Object.keys(table)): Totals {
   return Object.fromEntries(
     EVENTS.map((event) => [event, sumCells(days.map((day) => table[day]?.[event] ?? null))]),
   ) as Totals;
+}
+
+export interface FunnelStep {
+  event: EventName;
+  sum: Sum;
+  /** 前の段階からここまでに減った数。取得できなかった分があれば null */
+  lost: number | null;
+}
+
+/** どこでやめたか。段階ごとに数え始めた日より前は、分母だけが増えてしまうので入れない。 */
+export function funnelsOf(table: Table, since: string): { title: string; steps: FunnelStep[] }[] {
+  const totals = totalsOf(table, Object.keys(table).filter((day) => day >= since));
+  return FUNNELS.map(({ title, steps }) => ({
+    title,
+    steps: steps.map((event, i) => {
+      const sum = totals[event];
+      const before = i > 0 ? totals[steps[i - 1]!] : null;
+      return { event, sum, lost: before?.complete && sum.complete ? Math.max(before.value - sum.value, 0) : null };
+    }),
+  }));
 }
 
 export type Verdict = 'pass' | 'fail' | 'pending' | 'unknown' | 'info';
@@ -158,6 +178,11 @@ export function verdictLabel({ id, verdict, provisional }: Judgement): string {
 
 export function formatCell(cell: Cell): string {
   return cell === null ? '取得できず' : number(cell);
+}
+
+/** 日別の表の1マス。まだ数えていなかった日は、0 と区別して「−」にする。 */
+export function formatDayCell(table: Table, event: EventName, day: string): string {
+  return isMeasured(event, day) ? formatCell(table[day]![event]) : '−';
 }
 
 export function formatSum(sum: Sum): string {

@@ -3,11 +3,11 @@
  * 終わった日の回数は .cache/ に覚え、次からは読み直さない。
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { ABACUS_NAMESPACE, LAUNCH_DATE, PUBLISHED_AT, STARTED_AT } from '../src/config.ts';
+import { ABACUS_NAMESPACE, DETAIL_SINCE, LAUNCH_DATE, PUBLISHED_AT, STARTED_AT } from '../src/config.ts';
 import { readTable, type Cache } from '../src/counter.ts';
 import { EVENT_LABELS, EVENTS } from '../src/events.ts';
 import { dayRange, formatDay, jstDate } from '../src/jst.ts';
-import { formatCell, formatSum, judge, totalsOf, verdictLabel } from '../src/stats-core.ts';
+import { formatDayCell, formatSum, funnelsOf, judge, totalsOf, verdictLabel } from '../src/stats-core.ts';
 
 /** 1分以内に終えるための期限。最後の読み取りが時間切れになるまでの分も含めて収まる。 */
 const DEADLINE_MS = 45_000;
@@ -41,6 +41,7 @@ writeFileSync(cacheFile, JSON.stringify(cache));
 
 const totals = totalsOf(table, days);
 const complete = EVENTS.every((event) => totals[event].complete);
+const funnels = funnelsOf(table, DETAIL_SINCE);
 const judgements = judge({ table, today, launchDate: LAUNCH_DATE, startedAt: STARTED_AT, publishedAt: PUBLISHED_AT });
 
 if (asJson) {
@@ -52,6 +53,8 @@ if (asJson) {
     complete,
     days: days.map((date) => ({ date, ...table[date] })),
     totals,
+    detailSince: DETAIL_SINCE,
+    funnels,
     judgements: judgements.map((judgement) => ({ ...judgement, verdictLabel: verdictLabel(judgement) })),
   };
   console.log(JSON.stringify(report, null, 2));
@@ -67,16 +70,23 @@ if (asJson) {
     console.log(`  ${left(judgement.title, 8)} ${left(verdictLabel(judgement), 24)} ${judgement.text}`);
     console.log(`  ${' '.repeat(8)} ${judgement.note}`);
   }
+  console.log(`\n■ どこでやめたか（${formatDay(DETAIL_SINCE)}から）`);
+  for (const { title, steps } of funnels) {
+    console.log(`  ${title}`);
+    for (const { event, sum, lost } of steps) {
+      console.log(`    ${left(EVENT_LABELS[event], 20)} ${right(formatSum(sum), 6)}${lost ? `  （-${lost}）` : ''}`);
+    }
+  }
   console.log('\n■ 合計');
   for (const event of EVENTS) {
-    console.log(`  ${left(EVENT_LABELS[event], 16)} ${left(event, 11)} ${right(formatSum(totals[event]), 8)}`);
+    console.log(`  ${left(EVENT_LABELS[event], 22)} ${left(event, 11)} ${right(formatSum(totals[event]), 8)}`);
   }
   console.log('\n■ 日別');
   const size = (event: (typeof EVENTS)[number]): number =>
-    Math.max(event.length, ...days.map((day) => width(formatCell(table[day]![event]))));
+    Math.max(event.length, ...days.map((day) => width(formatDayCell(table, event, day))));
   console.log(`  ${left('日付', 6)} ${EVENTS.map((event) => right(event, size(event))).join('  ')}`);
   for (const day of days) {
-    console.log(`  ${left(formatDay(day), 6)} ${EVENTS.map((event) => right(formatCell(table[day]![event]), size(event))).join('  ')}`);
+    console.log(`  ${left(formatDay(day), 6)} ${EVENTS.map((event) => right(formatDayCell(table, event, day), size(event))).join('  ')}`);
   }
   if (!complete) console.log('\n一部を取得できませんでした。もう一度実行すると、終わった日の分は続きから読みます。');
 }

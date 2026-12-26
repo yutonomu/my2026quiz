@@ -1,6 +1,6 @@
 /** Abacus から日別の回数を読む。画面とターミナルの両方で使う。 */
 import { ABACUS_NAMESPACE } from './config.ts';
-import { counterUrl, EVENTS, type EventName } from './events.ts';
+import { counterUrl, EVENTS, isMeasured, type EventName } from './events.ts';
 import { addDays } from './jst.ts';
 
 /** null は「取得できず」。0 とは区別する。 */
@@ -77,7 +77,7 @@ export async function readTable(options: ReadOptions): Promise<Table> {
 
   const table: Table = {};
   for (const day of days) {
-    table[day] = Object.fromEntries(EVENTS.map((event) => [event, cache[`${event}_${day}`] ?? null])) as Record<
+    table[day] = Object.fromEntries(EVENTS.map((event) => [event, cache[`${event}_${day}`] ?? (isMeasured(event, day) ? null : 0)])) as Record<
       EventName,
       Cell
     >;

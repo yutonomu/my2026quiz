@@ -210,7 +210,7 @@ const fullFlow =
     await page.getByRole('button', { name: '口ぐせは？' }).click();
     await titled(page, '口ぐせは？');
     await inspect(page, `${id}-09-edit-item`);
-    assert.deepEqual(events(hits).filter((event) => event !== 'pv'), ['visitor', 'src_other', 'make_start', 'made', 'share']);
+    assert.deepEqual(events(hits).filter((event) => event !== 'pv'), ['visitor', 'src_other', 'make_start', 'make_1', 'make_2', 'make_3', 'make_4', 'make_5', 'made', 'share']);
 
     const friend = await open(browser, { ...SIZES[size], counted: true });
     await friend.page.goto(url);
@@ -245,7 +245,7 @@ const fullFlow =
     await closeSheet(friend.page);
     await press(friend.page, '次は自分が出題する');
     await make(friend.page, 'はな');
-    assert.deepEqual(events(friend.hits).filter((event) => event !== 'pv'), ['visitor', 'src_quiz', 'open', 'answered', 'make_start', 'made', 'loop']);
+    assert.deepEqual(events(friend.hits).filter((event) => event !== 'pv'), ['visitor', 'src_quiz', 'open', 'play_1', 'play_2', 'play_3', 'play_4', 'answered', 'make_start', 'make_1', 'make_2', 'make_3', 'make_4', 'make_5', 'made', 'loop']);
 
     const allowed = new RegExp(`^${ABACUS_ORIGIN}/hit/${ABACUS_NAMESPACE}/(${EVENTS.join('|')})_\\d{8}$`);
     for (const hit of [...hits, ...friend.hits]) assert.match(hit, allowed);
@@ -493,6 +493,15 @@ const tests: Record<string, Test> = {
     assert.deepEqual(errors, []);
   },
 
+  '投稿ごとの入口と、X のリンク元': async (browser) => {
+    const { page, hits, errors } = await open(browser, { counted: true });
+    await page.goto(`${SITE_URL}?s=x2`, { referer: 'https://t.co/abc' });
+    await byName(page, '友達に出題する').waitFor();
+    assert.deepEqual(events(hits).sort(), ['pv', 'ref_x', 'src_x2', 'visitor']);
+    assert.equal(page.url(), SITE_URL);
+    assert.deepEqual(errors, []);
+  },
+
   '数えない条件と、カウンターの停止': async (browser) => {
     const robot = await open(browser);
     await robot.page.goto(SITE_URL);
@@ -655,7 +664,7 @@ const tests: Record<string, Test> = {
     await finished.waitFor();
     assert.equal(await page.locator('meta[name=robots]').getAttribute('content'), 'noindex, nofollow');
     const text = await page.locator('main').innerText();
-    for (const part of ['1,234', '取得できず', '仮の数字', '月額費用 0円', '参考', '始めるを押した']) assert.ok(text.includes(part), part);
+    for (const part of ['1,234', '取得できず', '仮の数字', '月額費用 0円', '参考', '始めるを押した', 'どこでやめたか', '答える：1問目まで']) assert.ok(text.includes(part), part);
     for (const day of new Set(hits.map((url) => url.slice(-8)))) assert.ok(day >= LAUNCH_DATE && day <= today);
     assert.ok(hits.every((url) => url.includes('/get/')), '集計の画面は回数を増やさない');
     await inspect(page, `${engine}-360-stats`, 'scrolls');

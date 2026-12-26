@@ -49,6 +49,7 @@ const tracker = createTracker({
   origin: location.origin,
   pathname: location.pathname,
   search: location.search,
+  referrer: document.referrer,
   webdriver: navigator.webdriver === true,
   store,
   now: Date.now,
@@ -171,7 +172,7 @@ const reducedMotion = (): boolean => window.matchMedia('(prefers-reduced-motion:
 
 function start(): void {
   saveDraft(store, newDraft(lang));
-  tracker.hit('make_start');
+  tracker.makeStarted();
   go({ view: 'make', step: 0 });
 }
 
@@ -250,6 +251,7 @@ function renderMake(draft: Draft, step: number): void {
     draft.items[step] = answerItem(item, answer, lang);
     if (draft.items[step] !== item) draft.hash = null;
     saveDraft(store, draft);
+    tracker.makeStepped(step + 1);
     // 前の質問を直したときは、答えずみの質問を飛ばさず順に見せる。
     go(step + 1 < TOTAL ? { view: 'make', step: step + 1 } : { view: 'name' });
   };
@@ -428,6 +430,7 @@ function renderWrite(draft: Draft, step: number): void {
       draft.items[step] = { t: templateIdByText(q, lang) ?? null, q, a, w: [w1, w2] };
       draft.hash = null;
       saveDraft(store, draft);
+      tracker.makeStepped(step + 1);
       go(step + 1 < TOTAL ? { view: 'make', step: step + 1 } : { view: 'name' });
       return null;
     },
@@ -725,7 +728,10 @@ function renderQuestion(current: Play, step: number): void {
     if (picks.length > step) return;
     picks.push(choice);
     savePlay(store, current);
-    if (picks.length === TOTAL && kind === 'received') tracker.answered(quizKey(hash));
+    if (kind === 'received') {
+      if (picks.length === TOTAL) tracker.answered(quizKey(hash));
+      else tracker.played(quizKey(hash), picks.length);
+    }
     reveal();
     const correct = choice === 0;
     status.textContent = correct ? m.correct : m.wrongIs(question.a);

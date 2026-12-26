@@ -21,6 +21,7 @@ import { callName, MESSAGES } from '../src/messages.ts';
 import { answerText, choiceOrder, cleanText, initialOf, pickWrongs, scoreOf, shuffle, validateQuiz, type Pick } from '../src/quiz.ts';
 import { SAMPLE_QUIZ, sampleQuiz } from '../src/sample.ts';
 import { lineShareUrl, whatsappShareUrl, xShareUrl } from '../src/share.ts';
+import { dictionaryLines, lookUp } from '../src/dictionary.ts';
 import { createStore } from '../src/storage.ts';
 import { DEFAULT_TEMPLATE_IDS, questionTextById, TEMPLATES } from '../src/templates.ts';
 import { translateQuestion, translateQuiz } from '../src/translate.ts';
@@ -221,10 +222,10 @@ test('端末の言語の優先順で選ぶ。対応していない言語だけ�
 });
 
 test('訳：用意した質問と答えだけが替わり、行って戻ると元どおり', () => {
-  const quiz = { ...SAMPLE_QUIZ, questions: SAMPLE_QUIZ.questions.map((question, i) => (i ? question : { ...question, a: '洗濯機' })) };
+  const quiz = { ...SAMPLE_QUIZ, questions: SAMPLE_QUIZ.questions.map((question, i) => (i ? question : { ...question, a: '謎の壺' })) };
   const translated = translateQuiz(quiz, 'id');
   assert.equal(translated.lang, 'id');
-  assert.deepEqual(translated.questions[0], { q: 'Belanja termahalku tahun ini?', a: '洗濯機', w: ['Liburan', 'Baju'] });
+  assert.deepEqual(translated.questions[0], { q: 'Belanja termahalku tahun ini?', a: '謎の壺', w: ['Liburan', 'Baju'] });
   assert.deepEqual(translateQuiz(translated, 'ja'), quiz);
   const own = { q: '飼ってる犬の名前は？', a: 'スマホ', w: ['もち', '服'] as [string, string] };
   assert.equal(translateQuestion(own, 'ja', 'en'), own, '自分で書いた質問は、答えも訳さない');
@@ -262,5 +263,41 @@ test('どの言語にも、同じ数の文と、別の言語が混ざらない�
       assert.ok(text, lang);
       if (lang !== 'ja') assert.doesNotMatch(text, /[\u3040-\u30ff\u4e00-\u9fff]/, text);
     }
+  }
+});
+
+test('自分で入力した答えも、辞書にあれば開いた人の言語で出る', () => {
+  const quiz = {
+    ...SAMPLE_QUIZ,
+    questions: SAMPLE_QUIZ.questions.map((question, i) => (i ? question : { ...question, a: '洗濯機', w: ['チャリ', 'スマホ'] as [string, string] })),
+  };
+  assert.deepEqual(translateQuiz(quiz, 'id').questions[0], { q: 'Belanja termahalku tahun ini?', a: 'Mesin cuci', w: ['Sepeda', 'HP'] });
+  assert.equal(lookUp('まあいっか！', 'ja', 'en'), 'Oh well');
+  assert.equal(lookUp('mesin cuci', 'id', 'ja'), '洗濯機');
+  assert.equal(lookUp('fridge', 'en', 'id'), 'Kulkas');
+  assert.equal(lookUp('謎の壺', 'ja', 'id'), undefined);
+  assert.equal(lookUp('？', 'ja', 'id'), undefined);
+  // 下書きは、自分で入力した言葉を変えない。
+  const draft = newDraft('ja');
+  draft.items[0] = { ...draft.items[0]!, a: 'チャリ', w: ['服', '旅行'] };
+  assert.equal(translateDraft(draft, 'id').items[0]!.a, 'チャリ');
+});
+
+test('辞書で訳すと答えが重なるときは、入力した答えだけ訳さない', () => {
+  const quiz = { ...SAMPLE_QUIZ, questions: SAMPLE_QUIZ.questions.map((question, i) => (i === 3 ? { ...question, a: 'ヤバい', w: ['やばい', '眠い'] as [string, string] } : question)) };
+  assert.deepEqual(translateQuiz(quiz, 'en').questions[3], { q: 'What do I always say?', a: 'ヤバい', w: ['OMG', "I'm sleepy"] });
+});
+
+test('辞書：3つの言語がそろい、同じ書き方が2か所にない', () => {
+  const seen = new Set<string>();
+  for (const line of dictionaryLines()) {
+    const parts = line.split('|').map((part) => part.split('/'));
+    assert.equal(parts.length, 3, line);
+    for (const text of parts.flat()) assert.ok(text && cleanText(text) === text && text.length <= LATIN_LIMITS.choice, line);
+    for (const text of parts[0]!) {
+      assert.ok(!seen.has(text), `${text} が2か所にある`);
+      seen.add(text);
+    }
+    for (const text of parts.slice(1).flat()) assert.doesNotMatch(text, /[\u3040-\u30ff\u4e00-\u9fff]/, line);
   }
 });

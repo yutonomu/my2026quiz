@@ -319,13 +319,13 @@ const translated =
     await check('08-intro');
     await press(page, m.start);
     await titled(page, templateById(25)!.text[lang]);
-    await inspect(page, `${id}-09-question`);
     for (let step = 0; step < 5; step++) {
       await page.locator('.bars .done').nth(step - 1).waitFor({ state: step ? 'attached' : 'detached' });
+      await check(`09-question-${step + 1}`); // 自分で入力した答えも、辞書で訳される
       await page.locator('.option:not([aria-disabled])').first().click();
     }
     await page.locator('.score').waitFor();
-    await inspect(page, `${id}-10-result`, 'scrolls');
+    await check('10-result', 'scrolls');
     await press(page, m.shareResult);
     const shared = (await xLink(page)).searchParams.get('url')!;
     assert.ok(shared.length < 110 && shared.includes('#2'), '長いリンクで開いても、送るのは短いリンク');

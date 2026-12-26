@@ -1,36 +1,36 @@
 <!doctype html>
-<html lang="ja" prefix="og: https://ogp.me/ns#">
+<html lang="{{LANG}}" prefix="og: https://ogp.me/ns#">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>{{TITLE}}</title>
     <meta name="description" content="{{DESCRIPTION}}" />
-    <link rel="canonical" href="{{SITE_URL}}" />
+    <link rel="canonical" href="{{PAGE_URL}}" />
     <meta name="theme-color" content="#4a2bd6" />
     <meta name="color-scheme" content="light" />
     <meta name="referrer" content="no-referrer" />
     <meta name="format-detection" content="telephone=no, email=no, address=no" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="{{TITLE}}" />
-    <meta property="og:locale" content="ja_JP" />
-    <meta property="og:url" content="{{SITE_URL}}" />
+    <meta property="og:locale" content="{{LOCALE}}" />
+    <meta property="og:url" content="{{PAGE_URL}}" />
     <meta property="og:title" content="{{CARD_TITLE}}" />
     <meta property="og:description" content="{{DESCRIPTION}}" />
-    <meta property="og:image" content="{{SITE_URL}}ogp.png" />
+    <meta property="og:image" content="{{OGP_URL}}" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="何問わかる？ {{TITLE}}" />
+    <meta property="og:image:alt" content="{{CARD_TITLE}}" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="{{CARD_TITLE}}" />
     <meta name="twitter:description" content="{{DESCRIPTION}}" />
-    <meta name="twitter:image" content="{{SITE_URL}}ogp.png" />
+    <meta name="twitter:image" content="{{OGP_URL}}" />
     <link rel="icon" href="{{BASE}}favicon.svg" type="image/svg+xml" />
     <link rel="icon" href="{{BASE}}favicon.png" sizes="48x48" type="image/png" />
     <link rel="apple-touch-icon" href="{{BASE}}apple-touch-icon.png" />
   </head>
   <body>
     <div id="app"></div>
-    <noscript><p class="noscript">JavaScriptを有効にしてください。</p></noscript>
+    <noscript><p class="noscript">{{NOSCRIPT}}</p></noscript>
     <script type="module" src="/src/app.ts"></script>
   </body>
 </html>

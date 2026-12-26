@@ -361,6 +361,12 @@ h2 {
   font-size: 0.85rem;
 }
 
+footer .icon {
+  width: 18px;
+  height: 18px;
+  stroke-width: 2;
+}
+
 .pair {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -368,8 +374,9 @@ h2 {
 }
 
 footer {
-  display: grid;
-  justify-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   margin: -8px 0;
 }
 

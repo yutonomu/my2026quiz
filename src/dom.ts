@@ -36,6 +36,7 @@ const ICONS = {
   share: 'M12 15V4M8 8l4-4 4 4M5 13v6h14v-6',
   chat: 'M4 5h16v11H11l-4 4v-4H4z',
   link: 'M10 8H7a4 4 0 000 8h3M14 8h3a4 4 0 010 8h-3M9 12h6',
+  globe: 'M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c-5 5-5 13 0 18M12 3c5 5 5 13 0 18',
   more: 'M5.5 12h.01M12 12h.01M18.5 12h.01',
 } as const;
 

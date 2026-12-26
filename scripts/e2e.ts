@@ -10,9 +10,12 @@ import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { chromium, webkit, type Browser, type BrowserContext, type BrowserContextOptions, type Locator, type Page } from 'playwright-core';
 import { decodeQuiz, encodeQuiz } from '../src/codec.ts';
-import { ABACUS_NAMESPACE, ABACUS_ORIGIN, BASE_PATH, LAUNCH_DATE, SITE_ORIGIN, SITE_URL } from '../src/config.ts';
+import { ABACUS_NAMESPACE, ABACUS_ORIGIN, BASE_PATH, LAUNCH_DATE, SITE, SITE_ORIGIN, SITE_URL } from '../src/config.ts';
 import { EVENTS } from '../src/events.ts';
+import type { Lang } from '../src/lang.ts';
 import { jstDate } from '../src/jst.ts';
+import { MESSAGES } from '../src/messages.ts';
+import { DEFAULT_TEMPLATE_IDS, templateById } from '../src/templates.ts';
 
 const live = process.argv.includes('--live');
 const shots = new URL(`../.artifacts/v4/${live ? 'live' : 'local'}/`, import.meta.url);
@@ -47,7 +50,7 @@ async function open(browser: Browser, { counted = false, counter = 'ok', init, .
   const errors: string[] = [];
   if (!live) {
     await context.route(`${SITE_ORIGIN}/**`, async (route) => {
-      const path = new URL(route.request().url()).pathname.replace(BASE_PATH, '') || 'index.html';
+      const path = new URL(route.request().url()).pathname.replace(BASE_PATH, '').replace(/(^|\/)$/, '$1index.html');
       try {
         const body = readFileSync(new URL(`../dist/${path}`, import.meta.url));
         await route.fulfill({ body, contentType: types[path.split('.').pop()!] ?? 'application/octet-stream' });
@@ -62,7 +65,7 @@ async function open(browser: Browser, { counted = false, counter = 'ok', init, .
     else await route.fulfill({ json: { value: 1 }, headers: { 'access-control-allow-origin': '*' } });
   });
   // 送る先のアプリは開かない。開こうとした URL だけを見る。
-  await context.route(/^https:\/\/(line\.me|x\.com)\//, (route) => route.fulfill({ body: 'stub' }));
+  await context.route(/^https:\/\/(line\.me|wa\.me|x\.com)\//, (route) => route.fulfill({ body: 'stub' }));
   await context.addInitScript((value) => {
     Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => value });
   }, !counted);
@@ -90,6 +93,9 @@ const titled = (page: Page, text: string): Promise<void> => page.locator('h1').f
 const xLink = async (page: Page): Promise<URL> => new URL((await page.getByRole('link', { name: 'X' }).getAttribute('href'))!);
 
 const QUESTIONS = ['今年いちばん高かった買い物は？', '今年ハマった食べ物は？', '休みの日、何してる？', '口ぐせは？', '来年やりたいことは？'];
+/** 前の版（版1）で作られた長いリンク。 */
+const MELI =
+  '1dNY5NCsIwFITvknVWgn9nKV26EPQQrxGK7UIERUW0YvGvoC1VkNqqhxka6y1MAu6GmW_eG4v1O70u45ZVq3MmbzP5juUpYJzBySDWEEulKzeq8m2Ve8zmVq3B2feRV69QZrEBEwjd-EwCiBHExlBNdW4ayvNJJXJegF6gQxmvQHs4vumlEMUfb2ljAEpAAx1q3FEaFIIMTh4oUhq0MH5gem217urKjXpwKf1hWdz13jT-umP9ePcsF0dm2_YP1dbnw';
 const ANSWERS = ['パソコン', 'グミ', '寝てる', 'それな', '旅行'];
 
 /** 1画面に収まるか、はみ出し、押せる大きさ、読み上げとコントラストを確かめて撮る。 */
@@ -246,7 +252,109 @@ const fullFlow =
     assert.deepEqual([...errors, ...friend.errors], []);
   };
 
+/** 端末の言語で出る。作ったクイズは、開いた人の言語に訳されて出る。 */
+const translated =
+  (lang: Exclude<Lang, 'ja'>, locale: string): Test =>
+  async (browser, engine) => {
+    const m = MESSAGES[lang];
+    const id = `${engine}-320-${lang}`;
+    const { page, errors } = await open(browser, { ...SIZES['320'], locale });
+    const noJapanese = async (where: string): Promise<void> => {
+      const text = await page.evaluate(() => document.body.innerText.replace('日本語', ''));
+      assert.doesNotMatch(text, /[\u3040-\u30ff\u4e00-\u9fff]/, `${where}: 日本語が残っている`);
+    };
+    const check = async (name: string, fits?: 'scrolls'): Promise<void> => {
+      await inspect(page, `${id}-${name}`, fits);
+      await noJapanese(name);
+    };
+    await page.goto(SITE_URL);
+    assert.equal(await page.evaluate(() => document.documentElement.lang), lang);
+    assert.equal(await page.title(), SITE[lang].title);
+    await check('01-top');
+    await press(page, m.privacy);
+    await check('02-privacy');
+    await page.locator('dialog').getByRole('button', { name: m.close }).click();
+    await press(page, m.create);
+    for (const [step, templateId] of DEFAULT_TEMPLATE_IDS.entries()) {
+      const { text, choices } = templateById(templateId)!;
+      await titled(page, text[lang]);
+      await check(`03-make-${step + 1}`);
+      if (step === 0) {
+        await press(page, m.changeQuestion);
+        await check('04-swap');
+        await page.locator('dialog').getByRole('button', { name: m.close }).click();
+      }
+      await press(page, choices[lang][0]!);
+    }
+    await titled(page, m.nameTitle);
+    await page.getByLabel(m.name, { exact: true }).fill('Meli');
+    await check('05-name');
+    await press(page, m.done);
+    await titled(page, m.madeTitle);
+    await check('06-done');
+    await press(page, m.share);
+    await check('07-share');
+    const url = (await xLink(page)).searchParams.get('url')!;
+    assert.ok(url.startsWith(`${SITE_URL}${lang}/#2`) && url.length <= 70, url);
+    const whatsapp = new URL((await page.getByRole('link', { name: 'WhatsApp' }).getAttribute('href'))!);
+    assert.equal(whatsapp.searchParams.get('text'), `${m.invite('Meli')}\n${url}`);
+
+    // 日本語の端末で開くと日本語で出る。途中で言語を替えても、答えた分は残る。
+    const friend = await open(browser);
+    await friend.page.goto(url);
+    await titled(friend.page, 'Meliさんの2026年');
+    await answer(friend.page, DEFAULT_TEMPLATE_IDS.map((templateId) => templateById(templateId)!.choices.ja[0]!));
+    await friend.page.getByRole('button', { name: /^言語/ }).click();
+    await friend.page.locator(`dialog [lang=${lang}]`).click();
+    await friend.page.locator('h1').filter({ hasText: m.yearTitle('Meli')[0]! }).waitFor();
+    assert.match(await friend.page.locator('.score').innerText(), /5/);
+    assert.ok((await friend.page.locator('.review').innerText()).includes(templateById(25)!.choices[lang][0]!));
+    await friend.page.reload();
+    await friend.page.locator('h1').filter({ hasText: m.yearTitle('Meli')[0]! }).waitFor();
+
+    // 日本語で作られた、前の版の長いリンクを開く。
+    await page.goto('about:blank');
+    await page.goto(`${SITE_URL}?s=quiz#${MELI}`);
+    await page.locator('h1').filter({ hasText: m.yearTitle('meli')[0]! }).waitFor();
+    await check('08-intro');
+    await press(page, m.start);
+    await titled(page, templateById(25)!.text[lang]);
+    await inspect(page, `${id}-09-question`);
+    for (let step = 0; step < 5; step++) {
+      await page.locator('.bars .done').nth(step - 1).waitFor({ state: step ? 'attached' : 'detached' });
+      await page.locator('.option:not([aria-disabled])').first().click();
+    }
+    await page.locator('.score').waitFor();
+    await inspect(page, `${id}-10-result`, 'scrolls');
+    await press(page, m.shareResult);
+    const shared = (await xLink(page)).searchParams.get('url')!;
+    assert.ok(shared.length < 110 && shared.includes('#2'), '長いリンクで開いても、送るのは短いリンク');
+    assert.deepEqual(decodeQuiz(new URL(shared).hash), decodeQuiz(MELI));
+    assert.deepEqual([...errors, ...friend.errors], []);
+  };
+
 const tests: Record<string, Test> = {
+  '英語（幅320）': translated('en', 'en-US'),
+  'インドネシア語（幅320）': translated('id', 'id-ID'),
+
+  '前の版で作ったクイズは、シェアを開くと短いリンクになる': async (browser) => {
+    const { page, errors } = await open(browser);
+    await page.goto(SITE_URL);
+    const decoded = decodeQuiz(MELI);
+    assert.ok(decoded.ok);
+    const { name, questions } = decoded.quiz;
+    const old = { items: questions.map((question, i) => ({ t: DEFAULT_TEMPLATE_IDS[i], ...question })), name, hash: MELI, counted: true };
+    await page.evaluate((value) => localStorage.setItem('my2026quiz:draft2', value), JSON.stringify(old));
+    await page.reload();
+    await press(page, '作ったクイズ');
+    const url = await openShare(page);
+    assert.ok(url.length < 110, url);
+    assert.deepEqual(decodeQuiz(new URL(url).hash), decoded);
+    await page.goto(url);
+    await page.getByText('プレビュー').waitFor();
+    assert.deepEqual(errors, []);
+  },
+
   '通し：幅320': fullFlow('320'),
   '通し：幅390': fullFlow('390'),
   '通し：パソコン': fullFlow('pc'),
@@ -339,7 +447,7 @@ const tests: Record<string, Test> = {
 
   '答える途中の読み込み直しと戻る': async (browser) => {
     const { page, errors } = await open(browser);
-    const hash = await encodeQuiz({ name: 'みお', questions: QUESTIONS.map((q) => ({ q, a: 'あ', w: ['い', 'う'] })) });
+    const hash = encodeQuiz({ lang: 'ja', name: 'みお', questions: QUESTIONS.map((q) => ({ q, a: 'あ', w: ['い', 'う'] })) });
     await page.goto(`${SITE_URL}?s=quiz#${hash}`);
     await press(page, 'スタート');
     await page.locator('.option').filter({ hasText: 'あ' }).click();
@@ -371,7 +479,8 @@ const tests: Record<string, Test> = {
   '長い文字でもはみ出さない（幅320）': async (browser, engine) => {
     const { page, errors } = await open(browser, SIZES['320']);
     const wide = 'WWWWWWWWWWWWWWWWWWWW';
-    const hash = await encodeQuiz({
+    const hash = encodeQuiz({
+      lang: 'ja',
       name: 'WWWWWWWWWWWW',
       questions: Array.from({ length: 5 }, (_, i) => ({ q: `${'長い質問'.repeat(9)}${i}`, a: wide, w: ['長'.repeat(20), '🥹'.repeat(10)] })),
     });
@@ -407,7 +516,7 @@ const tests: Record<string, Test> = {
 
   '壊れたリンクと、HTMLに見える文字': async (browser, engine) => {
     const { page, errors } = await open(browser);
-    for (const hash of ['1dこわれた', 'x', '1dAAAA', '%', '<img src=x onerror=alert(1)>']) {
+    for (const hash of ['1dこわれた', 'x', '1dAAAA', '2abcdef', '%', '<img src=x onerror=alert(1)>']) {
       await page.goto('about:blank');
       await page.goto(`${SITE_URL}?s=quiz#${hash}`);
       await titled(page, 'ご利用いただけません');
@@ -417,7 +526,8 @@ const tests: Record<string, Test> = {
     await titled(page, QUESTIONS[0]!);
     // 同じタブに別のクイズを貼り付けても切り替わる。
     const nasty = '<img src=x onerror=alert(1)>';
-    const hash = await encodeQuiz({
+    const hash = encodeQuiz({
+      lang: 'ja',
       name: '<b>x</b>',
       questions: Array.from({ length: 5 }, () => ({ q: nasty, a: '<script>alert(1)', w: ['https://example.com', 'javascript:alert(1)'] })),
     });
@@ -448,7 +558,7 @@ const tests: Record<string, Test> = {
     await press(page, '友達に出題する');
     await make(page, 'むかし');
     const link = await openShare(page);
-    assert.match(link, /#1p/);
+    assert.ok(link.length <= 70, link);
     assert.equal(await byName(page, 'その他').count(), 0);
     await press(page, 'リンクをコピー');
     assert.equal(await page.getByLabel('クイズのリンク').inputValue(), link);

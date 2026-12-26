@@ -43,14 +43,14 @@ export function avatar(initial: string): HTMLElement {
 }
 
 /** 下から出るシート。閉じる操作（×、外側のタップ、Esc、戻る）はブラウザの dialog に任せる。 */
-export function openSheet(title: string, ...children: Child[]): { close: () => void } {
+export function openSheet(title: string, closeLabel: string, ...children: Child[]): { close: () => void } {
   const dialog = h(
     'dialog',
     { class: 'sheet', 'aria-label': title },
     h(
       'div',
       { class: 'sheet-body' },
-      h('div', { class: 'sheet-head' }, h('h2', { tabindex: -1, autofocus: true }, title), iconButton('close', '閉じる', () => close())),
+      h('div', { class: 'sheet-head' }, h('h2', { tabindex: -1, autofocus: true }, title), iconButton('close', closeLabel, () => close())),
       ...children,
     ),
   );

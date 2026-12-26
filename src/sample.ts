@@ -1,7 +1,10 @@
+import type { Lang } from './lang.ts';
 import type { Quiz } from './quiz.ts';
+import { translateQuiz } from './translate.ts';
 
-/** 見本のクイズ。架空の人物。 */
+/** 見本のクイズ。架空の人物。答えは、どの言語でも出せるよう用意した候補から選ぶ。 */
 export const SAMPLE_QUIZ: Quiz = {
+  lang: 'ja',
   name: 'みなみ',
   questions: [
     { q: '今年いちばん高かった買い物は？', a: 'パソコン', w: ['旅行', '服'] },
@@ -11,3 +14,7 @@ export const SAMPLE_QUIZ: Quiz = {
     { q: '来年やりたいことは？', a: '貯金', w: ['旅行', '筋トレ'] },
   ],
 };
+
+export function sampleQuiz(lang: Lang): Quiz {
+  return { ...translateQuiz(SAMPLE_QUIZ, lang), name: lang === 'ja' ? SAMPLE_QUIZ.name : 'Minami' };
+}

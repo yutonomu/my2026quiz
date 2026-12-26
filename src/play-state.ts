@@ -1,4 +1,4 @@
-import { choicesOf, type Quiz } from './quiz.ts';
+import { choiceOrder, type Pick, type Quiz } from './quiz.ts';
 import type { Store } from './storage.ts';
 
 export type PlayKind = 'sample' | 'mine' | 'received';
@@ -7,8 +7,9 @@ export interface Play {
   hash: string;
   kind: PlayKind;
   quiz: Quiz;
-  choices: string[][];
-  picks: string[];
+  /** 問題ごとの、選択肢を並べる順番 */
+  orders: Pick[][];
+  picks: Pick[];
 }
 
 const KEY = 'play';
@@ -19,17 +20,16 @@ export function savePlay(store: Store, { hash, picks }: Play): void {
 }
 
 export function newPlay(store: Store, hash: string, kind: PlayKind, quiz: Quiz): Play {
-  const choices = quiz.questions.map((question) => choicesOf(question));
-  return { hash, kind, quiz, choices, picks: loadPicks(store, hash, choices) };
+  return { hash, kind, quiz, orders: quiz.questions.map(() => choiceOrder()), picks: loadPicks(store, hash, quiz.questions.length) };
 }
 
-function loadPicks(store: Store, hash: string, choices: string[][]): string[] {
+function loadPicks(store: Store, hash: string, max: number): Pick[] {
   try {
     const data = JSON.parse(store.get(KEY) ?? 'null') as { hash?: unknown; picks?: unknown } | null;
     if (!data || data.hash !== hash || !Array.isArray(data.picks)) return [];
     const picks = data.picks as unknown[];
-    const valid = picks.length <= choices.length && picks.every((pick, i) => choices[i]!.includes(pick as string));
-    return valid ? (picks as string[]) : [];
+    const valid = picks.length <= max && picks.every((pick) => pick === 0 || pick === 1 || pick === 2);
+    return valid ? (picks as Pick[]) : [];
   } catch {
     return [];
   }

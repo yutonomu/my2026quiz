@@ -1,6 +1,6 @@
 import './style.css';
-import { decodeQuiz, encodeQuiz } from './codec.ts';
-import { BASE_PATH, LIMITS, SITE_TITLE, YEAR } from './config.ts';
+import { CURRENT_VERSION, decodeQuiz, encodeQuiz, shortenHash } from './codec.ts';
+import { BASE_PATH, LIMITS, limitsFor, SITE } from './config.ts';
 import { h, icon, type Child, type IconName } from './dom.ts';
 import {
   answerItem,
@@ -12,16 +12,20 @@ import {
   newDraft,
   nextStep,
   saveDraft,
+  translateDraft,
   type Draft,
   type DraftItem,
 } from './draft.ts';
+import { isLang, LANG_NAMES, LANGS, pickLang, type Lang } from './lang.ts';
+import { MESSAGES, type Messages } from './messages.ts';
 import { newPlay, savePlay, type Play } from './play-state.ts';
-import { callName, cleanText, initialOf, scoreComment, scoreQuiz } from './quiz.ts';
-import { SAMPLE_QUIZ } from './sample.ts';
-import { inviteText, lineShareUrl, quizUrl, resultText, xShareUrl } from './share.ts';
+import { answerText, cleanText, initialOf, scoreOf, type Pick } from './quiz.ts';
+import { sampleQuiz } from './sample.ts';
+import { lineShareUrl, quizUrl, whatsappShareUrl, xShareUrl } from './share.ts';
 import { addToList, createStore, readList } from './storage.ts';
 import { templateIdByText, TEMPLATES } from './templates.ts';
 import { createTracker, sendHit } from './track.ts';
+import { translateQuiz } from './translate.ts';
 import { avatar, bars, button, closeSheets, heading, iconButton, nb, openSheet, question as questionText, sr, STEP_TONES, type Tone } from './ui.ts';
 
 type View = 'top' | 'make' | 'write' | 'name' | 'done' | 'edit' | 'edit-item' | 'sample' | 'quiz';
@@ -55,6 +59,61 @@ let play: Play | null = null;
 let shownScreen = '';
 let timer = 0;
 
+/* ---------- 言語 ---------- */
+
+let lang: Lang;
+let m: Messages;
+
+/** 端末の言語に合わせる。自分で切り替えた人には、選んだ言語で出し続ける。 */
+function applyLang(): void {
+  const chosen = store.get('lang');
+  lang = isLang(chosen) ? chosen : pickLang(navigator.languages ?? [navigator.language]);
+  m = MESSAGES[lang];
+  document.documentElement.lang = lang;
+  document.title = SITE[lang].title;
+  document.querySelector('meta[name="description"]')?.setAttribute('content', SITE[lang].description);
+}
+
+const joiner = (): string => (lang === 'ja' ? '' : ' ');
+/** 途中で改行させたくないまとまりを、その言語のつなぎ方で並べる。 */
+const joined = (parts: string[]): Child[] => parts.flatMap((part, i) => (i ? [joiner(), nb(part)] : [nb(part)]));
+const yearText = (name: string): string => m.yearTitle(name).join(joiner());
+
+function openLanguages(): void {
+  openSheet(
+    m.language,
+    m.close,
+    h(
+      'ul',
+      { class: 'rows' },
+      ...LANGS.map((code) =>
+        h(
+          'li',
+          {},
+          button(
+            [LANG_NAMES[code], code === lang && icon('check')],
+            'row',
+            () => {
+              store.set('lang', code);
+              applyLang();
+              render();
+            },
+            { lang: code, 'aria-current': code === lang && 'true' },
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/** 作りかけや作ったクイズを、表示の言語で読む。古い版で作った長いリンクは、ここで短いものに作り直す。 */
+function readDraft(): Draft | null {
+  const draft = loadDraft(store);
+  if (!draft) return null;
+  if (draft.hash && !draft.hash.startsWith(CURRENT_VERSION) && nextStep(draft) === TOTAL && cleanText(draft.name)) finish(draft);
+  return translateDraft(draft, lang);
+}
+
 /* ---------- 画面の切り替え ---------- */
 
 const hasHash = (): boolean => location.hash.length > 1;
@@ -77,8 +136,8 @@ function render(): void {
   closeSheets();
   const { view, step } = route();
   if (hasHash()) return renderReceived(step);
-  if (view === 'sample') return renderPlay(SAMPLE_QUIZ, '', 'sample', step);
-  const draft = loadDraft(store);
+  if (view === 'sample') return renderPlay(sampleQuiz(lang), '', 'sample', step);
+  const draft = readDraft();
   if (view === 'top' || !draft) return renderTop(draft);
   // まだ答えていない質問を飛ばして先の画面を開いたときは、その質問に戻す。
   const next = nextStep(draft);
@@ -111,7 +170,7 @@ function show(screen: string, tone: Tone, ...children: Child[]): void {
 const reducedMotion = (): boolean => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function start(): void {
-  saveDraft(store, newDraft());
+  saveDraft(store, newDraft(lang));
   tracker.hit('make_start');
   go({ view: 'make', step: 0 });
 }
@@ -123,19 +182,9 @@ function footer(): HTMLElement {
   return h(
     'footer',
     {},
-    button('プライバシー', 'link', () => {
-      openSheet(
-        'プライバシー',
-        h(
-          'ul',
-          { class: 'notes' },
-          h('li', {}, 'クイズの中身は保存しません。'),
-          h('li', {}, '利用回数だけを外部の回数カウンター（Abacus）で数えています。'),
-          h('li', {}, 'リンクを知っている人は中身を読めます。'),
-          h('li', {}, '本名や連絡先は書かないでください。'),
-          h('li', {}, '作りかけのクイズはこの端末に残ります。'),
-        ),
-      );
+    button([icon('globe'), LANG_NAMES[lang]], 'link', openLanguages, { 'aria-label': `${m.language}: ${LANG_NAMES[lang]}` }),
+    button(m.privacy, 'link', () => {
+      openSheet(m.privacy, m.close, h('ul', { class: 'notes' }, ...m.privacyNotes.map((note) => h('li', {}, note))));
     }),
   );
 }
@@ -148,24 +197,24 @@ function renderTop(draft: Draft | null): void {
   show(
     'top',
     'violet',
-    h('p', { class: 'site-name' }, SITE_TITLE),
+    h('p', { class: 'site-name' }, SITE[lang].title),
     h('div', { class: 'fill' }, mockCard()),
     h(
       'div',
       { class: 'stack' },
-      heading(nb('私のこと、'), h('br'), nb('何問わかる？')),
-      h('p', { class: 'sub' }, `${YEAR}年の自分を${TOTAL}問のクイズに`),
+      heading(...m.topTitle.flatMap((part, i) => (i ? [h('br'), nb(part)] : [nb(part)]))),
+      h('p', { class: 'sub' }, m.topSub),
       unfinished
-        ? startButton('続きから', () => {
+        ? startButton(m.resume, () => {
             const step = nextStep(draft);
             go(step < TOTAL ? { view: 'make', step } : { view: 'name' });
           })
-        : startButton('友達に出題する'),
+        : startButton(m.create),
       unfinished
-        ? button('最初から', 'btn btn-sub', start)
+        ? button(m.restart, 'btn btn-sub', start)
         : made
-          ? button('作ったクイズ', 'btn btn-sub', () => go({ view: 'done' }))
-          : button('見本を見る', 'btn btn-sub', () => go({ view: 'sample' })),
+          ? button(m.myQuiz, 'btn btn-sub', () => go({ view: 'done' }))
+          : button(m.seeSample, 'btn btn-sub', () => go({ view: 'sample' })),
     ),
     footer(),
   );
@@ -173,7 +222,7 @@ function renderTop(draft: Draft | null): void {
 
 /** 答える画面の見た目を小さくしたもの。飾りなので読み上げない。 */
 function mockCard(): HTMLElement {
-  const { q, a, w } = SAMPLE_QUIZ.questions[2]!;
+  const { q, a, w } = sampleQuiz(lang).questions[2]!;
   return h(
     'div',
     { class: 'mock', 'aria-hidden': 'true' },
@@ -194,11 +243,11 @@ function mockCard(): HTMLElement {
 
 function renderMake(draft: Draft, step: number): void {
   const item = draft.items[step]!;
-  const candidates = candidatesOf(item);
+  const candidates = candidatesOf(item, lang);
   const typed = item.a !== '' && !candidates.includes(item.a);
 
   const advance = (answer: string): void => {
-    draft.items[step] = answerItem(item, answer);
+    draft.items[step] = answerItem(item, answer, lang);
     if (draft.items[step] !== item) draft.hash = null;
     saveDraft(store, draft);
     // 前の質問を直したときは、答えずみの質問を飛ばさず順に見せる。
@@ -231,11 +280,11 @@ function renderMake(draft: Draft, step: number): void {
       h(
         'div',
         { class: 'bar-row' },
-        iconButton('back', '戻る', () => back(step > 0 ? { view: 'make', step: step - 1 } : { view: 'top' })),
-        button([icon('swap'), '変更'], 'chip', () => openSwap(draft, step), { 'aria-label': '質問を変更' }),
+        iconButton('back', m.back, () => back(step > 0 ? { view: 'make', step: step - 1 } : { view: 'top' })),
+        button([icon('swap'), m.change], 'chip', () => openSwap(draft, step), { 'aria-label': m.changeQuestion }),
       ),
     ),
-    h('div', { class: 'fill' }, heading(sr(`質問${step + 1}/${TOTAL} `), questionText(item.q))),
+    h('div', { class: 'fill' }, heading(sr(m.questionNumber(step + 1)), questionText(item.q))),
     list,
     ownAnswer(typed ? item.a : '', advance),
   );
@@ -245,7 +294,7 @@ function renderMake(draft: Draft, step: number): void {
 function ownAnswer(initial: string, submit: (answer: string) => void): HTMLElement {
   const slot = h('div', { class: 'own' });
   const open = (value: string, focus: boolean): void => {
-    const input = textInput(value, LIMITS.choice, '答えを入力...', '答え');
+    const input = textInput(value, limitsFor(lang).choice, m.placeholder(m.answer), m.answer);
     slot.replaceChildren(
       h(
         'form',
@@ -258,13 +307,13 @@ function ownAnswer(initial: string, submit: (answer: string) => void): HTMLEleme
           },
         },
         input,
-        h('button', { type: 'submit', class: 'btn-next' }, '次へ'),
+        h('button', { type: 'submit', class: 'btn-next' }, m.next),
       ),
     );
     if (focus) input.focus();
   };
   if (initial) open(initial, false);
-  else slot.append(button([icon('pen'), '自分で入力'], 'btn btn-sub', () => open('', true)));
+  else slot.append(button([icon('pen'), m.ownAnswer], 'btn btn-sub', () => open('', true)));
   return slot;
 }
 
@@ -284,16 +333,17 @@ function textInput(value: string, max: number, placeholder: string, label: strin
 function openSwap(draft: Draft, step: number): void {
   const used = new Set(draft.items.map((item) => item.q));
   const sheet = openSheet(
-    '質問を変更',
+    m.changeQuestion,
+    m.close,
     h(
       'ul',
       { class: 'rows' },
-      ...TEMPLATES.filter(({ text }) => !used.has(text)).map(({ id, text }) =>
+      ...TEMPLATES.filter(({ text }) => !used.has(text[lang])).map(({ id, text }) =>
         h(
           'li',
           {},
-          button(text, 'row', () => {
-            draft.items[step] = itemFromTemplate(id);
+          button(text[lang], 'row', () => {
+            draft.items[step] = itemFromTemplate(id, lang);
             draft.hash = null;
             saveDraft(store, draft);
             sheet.close();
@@ -301,7 +351,7 @@ function openSwap(draft: Draft, step: number): void {
           }),
         ),
       ),
-      h('li', {}, button([icon('plus'), '自分で質問を作る'], 'row row-add', () => go({ view: 'write', step }))),
+      h('li', {}, button([icon('plus'), m.writeQuestion], 'row row-add', () => go({ view: 'write', step }))),
     ),
   );
 }
@@ -315,7 +365,7 @@ function formScreen(
 ): void {
   const error = h('p', { class: 'error', role: 'alert', id: 'form-error' });
   const inputs = options.fields.map(({ label, value, max }) => {
-    const input = textInput(value, max, `${label}を入力...`, label);
+    const input = textInput(value, max, m.placeholder(label), label);
     input.setAttribute('aria-describedby', 'form-error');
     input.addEventListener('input', () => {
       input.removeAttribute('aria-invalid');
@@ -326,7 +376,7 @@ function formScreen(
   show(
     screen,
     tone,
-    h('div', { class: 'bar' }, h('div', { class: 'bar-row' }, iconButton('back', '戻る', () => back(options.fallback)))),
+    h('div', { class: 'bar' }, h('div', { class: 'bar-row' }, iconButton('back', m.back, () => back(options.fallback)))),
     heading(questionText(options.title)),
     h(
       'form',
@@ -354,27 +404,28 @@ function formScreen(
 
 function renderWrite(draft: Draft, step: number): void {
   const item = draft.items[step]!;
+  const max = limitsFor(lang);
   const own = item.t === null ? item : { q: '', a: '', w: ['', ''] };
   formScreen(
     'write',
     STEP_TONES[step]!,
     {
-      title: '質問を作る',
+      title: m.writeTitle,
       fields: [
-        { label: '質問', value: own.q, max: LIMITS.question },
-        { label: '正解', value: own.a, max: LIMITS.choice },
-        { label: 'はずれ1', value: own.w[0]!, max: LIMITS.choice },
-        { label: 'はずれ2', value: own.w[1]!, max: LIMITS.choice },
+        { label: m.question, value: own.q, max: max.question },
+        { label: m.correctAnswer, value: own.a, max: max.choice },
+        { label: m.wrongAnswer(1), value: own.w[0]!, max: max.choice },
+        { label: m.wrongAnswer(2), value: own.w[1]!, max: max.choice },
       ],
-      action: '追加',
+      action: m.add,
       fallback: { view: 'make', step },
     },
     ([q = '', a = '', w1 = '', w2 = '']) => {
-      if (!q) return { index: 0, message: '質問を入力してください' };
-      if (draft.items.some((other, i) => i !== step && other.q === q)) return { index: 0, message: '同じ質問があります' };
+      if (!q) return { index: 0, message: m.needQuestion };
+      if (draft.items.some((other, i) => i !== step && other.q === q)) return { index: 0, message: m.sameQuestion };
       const problem = checkAnswers([a, w1, w2]);
-      if (problem) return { ...problem, index: problem.index + 1 };
-      draft.items[step] = { t: templateIdByText(q) ?? null, q, a, w: [w1, w2] };
+      if (problem) return { index: problem.index + 1, message: m[problem.problem] };
+      draft.items[step] = { t: templateIdByText(q, lang) ?? null, q, a, w: [w1, w2] };
       draft.hash = null;
       saveDraft(store, draft);
       go(step + 1 < TOTAL ? { view: 'make', step: step + 1 } : { view: 'name' });
@@ -384,7 +435,7 @@ function renderWrite(draft: Draft, step: number): void {
 }
 
 function renderName(draft: Draft): void {
-  const input = textInput(draft.name, LIMITS.name, '名前', '名前');
+  const input = textInput(draft.name, limitsFor(lang).name, m.name, m.name);
   const error = h('p', { class: 'error', role: 'alert', id: 'name-error' });
   input.classList.add('name-input');
   input.setAttribute('aria-describedby', 'name-help name-error');
@@ -400,7 +451,7 @@ function renderName(draft: Draft): void {
     h(
       'div',
       { class: 'bar' },
-      h('div', { class: 'bar-row' }, iconButton('back', '戻る', () => back({ view: 'make', step: TOTAL - 1 }))),
+      h('div', { class: 'bar-row' }, iconButton('back', m.back, () => back({ view: 'make', step: TOTAL - 1 }))),
     ),
     h(
       'form',
@@ -410,23 +461,24 @@ function renderName(draft: Draft): void {
         submit: (event) => {
           event.preventDefault();
           if (!cleanText(input.value)) {
-            error.textContent = '名前を入力してください';
+            error.textContent = m.needName;
             input.focus();
             return;
           }
-          void finish(draft).then(() => go({ view: 'done' }));
+          finish(draft);
+          go({ view: 'done' });
         },
       },
-      h('div', { class: 'fill' }, heading('名前を入力'), h('p', { class: 'sub', id: 'name-help' }, 'ニックネームでもOK'), input, error),
-      h('button', { type: 'submit', class: 'btn btn-main' }, '完了'),
+      h('div', { class: 'fill' }, heading(m.nameTitle), h('p', { class: 'sub', id: 'name-help' }, m.nameHelp), input, error),
+      h('button', { type: 'submit', class: 'btn btn-main' }, m.done),
     ),
   );
   input.focus({ preventScroll: true });
 }
 
 /** リンクを作って保存する。直したときも同じ手順で作り直す。 */
-async function finish(draft: Draft): Promise<void> {
-  const hash = await encodeQuiz(draftToQuiz(draft));
+function finish(draft: Draft): void {
+  const hash = encodeQuiz(draftToQuiz(draft));
   addToList(store, 'mine', quizKey(hash));
   if (!draft.counted) tracker.made();
   saveDraft(store, Object.assign(draft, { hash, counted: true }));
@@ -435,11 +487,11 @@ async function finish(draft: Draft): Promise<void> {
 /* ---------- 完成・編集・シェア ---------- */
 
 function renderDone(draft: Draft, hash: string): void {
-  const url = quizUrl(location.origin, hash);
+  const url = quizUrl(location.origin, hash, lang);
   show(
     'done',
     'violet',
-    h('div', { class: 'bar' }, h('div', { class: 'bar-row' }, iconButton('close', '閉じる', () => go({ view: 'top' })))),
+    h('div', { class: 'bar' }, h('div', { class: 'bar-row' }, iconButton('close', m.close, () => go({ view: 'top' })))),
     h(
       'div',
       { class: 'fill' },
@@ -448,22 +500,22 @@ function renderDone(draft: Draft, hash: string): void {
         { class: 'cover', 'aria-hidden': 'true' },
         bars(TOTAL, 0),
         avatar(initialOf(draft.name)),
-        h('b', {}, `${callName(cleanText(draft.name))}の${YEAR}年`),
-        h('span', {}, 'スタート'),
+        h('b', {}, yearText(cleanText(draft.name))),
+        h('span', {}, m.start),
       ),
     ),
     h(
       'div',
       { class: 'stack' },
-      heading('クイズが完成しました'),
-      button([icon('share'), 'シェア'], 'btn btn-main', () =>
-        openShare(inviteText(cleanText(draft.name)), url, () => tracker.hit('share')),
+      heading(m.madeTitle),
+      button([icon('share'), m.share], 'btn btn-main', () =>
+        openShare(m.invite(cleanText(draft.name)), url, () => tracker.hit('share')),
       ),
       h(
         'div',
         { class: 'pair' },
-        button('編集', 'btn btn-sub', () => go({ view: 'edit' })),
-        button('プレビュー', 'btn btn-sub', () => {
+        button(m.edit, 'btn btn-sub', () => go({ view: 'edit' })),
+        button(m.preview, 'btn btn-sub', () => {
           play = null;
           store.remove('play');
           go({ view: 'quiz' }, url);
@@ -478,8 +530,8 @@ function renderEdit(draft: Draft): void {
   show(
     'edit',
     'violet',
-    h('div', { class: 'bar' }, h('div', { class: 'bar-row' }, iconButton('back', '戻る', () => back({ view: 'done' })))),
-    heading('編集'),
+    h('div', { class: 'bar' }, h('div', { class: 'bar-row' }, iconButton('back', m.back, () => back({ view: 'done' })))),
+    heading(m.edit),
     h(
       'ul',
       { class: 'panel rows' },
@@ -495,31 +547,33 @@ function renderEdit(draft: Draft): void {
         ),
       ),
     ),
-    button('完了', 'btn btn-main push', () => back({ view: 'done' })),
+    button(m.done, 'btn btn-main push', () => back({ view: 'done' })),
   );
 }
 
 function renderEditItem(draft: Draft, step: number): void {
   const item: DraftItem = draft.items[step]!;
+  const max = limitsFor(lang);
   formScreen(
     'edit-item',
     STEP_TONES[step]!,
     {
       title: item.q,
       fields: [
-        { label: '正解', value: item.a, max: LIMITS.choice },
-        { label: 'はずれ1', value: item.w[0], max: LIMITS.choice },
-        { label: 'はずれ2', value: item.w[1], max: LIMITS.choice },
+        { label: m.correctAnswer, value: item.a, max: max.choice },
+        { label: m.wrongAnswer(1), value: item.w[0], max: max.choice },
+        { label: m.wrongAnswer(2), value: item.w[1], max: max.choice },
       ],
-      action: '完了',
+      action: m.done,
       fallback: { view: 'edit' },
     },
     (values) => {
       const problem = checkAnswers(values);
-      if (problem) return problem;
+      if (problem) return { index: problem.index, message: m[problem.problem] };
       const [a = '', w1 = '', w2 = ''] = values;
       draft.items[step] = { ...item, a, w: [w1, w2] };
-      void finish(draft).then(() => back({ view: 'edit' }));
+      finish(draft);
+      back({ view: 'edit' });
       return null;
     },
   );
@@ -527,7 +581,7 @@ function renderEditItem(draft: Draft, step: number): void {
 
 function openShare(text: string, url: string, onShare: () => void): void {
   const status = h('p', { class: 'toast', role: 'status' });
-  const manual = h('input', { type: 'text', readonly: true, class: 'manual-link', 'aria-label': 'クイズのリンク' });
+  const manual = h('input', { type: 'text', readonly: true, class: 'manual-link', 'aria-label': m.quizLink });
   manual.value = url;
   manual.hidden = true;
   const circle = (name: IconName, label: Child[]): Child[] => [h('span', { class: 'circle' }, icon(name)), h('span', {}, ...label)];
@@ -538,13 +592,13 @@ function openShare(text: string, url: string, onShare: () => void): void {
     onShare();
     try {
       await navigator.clipboard.writeText(url);
-      status.textContent = 'リンクをコピーしました';
+      status.textContent = m.copied;
     } catch {
       // コピーできないアプリ内ブラウザでは、リンクを見せて手で選んでもらう。
       manual.hidden = false;
       manual.focus();
       manual.select();
-      status.textContent = 'リンクを長押ししてコピー';
+      status.textContent = m.copyByHand;
     }
   }
 
@@ -553,23 +607,25 @@ function openShare(text: string, url: string, onShare: () => void): void {
     try {
       await navigator.share({ text, url });
     } catch (error) {
-      if ((error as Error).name !== 'AbortError') status.textContent = 'シェアできませんでした';
+      if ((error as Error).name !== 'AbortError') status.textContent = m.shareFailed;
     }
   }
 
   openSheet(
-    'シェア',
+    m.share,
+    m.close,
     h(
       'div',
       { class: 'share-row' },
-      link('chat', 'LINE', lineShareUrl(text, url)),
+      // その言語の人がよく使うアプリを先頭に出す。
+      lang === 'ja' ? link('chat', 'LINE', lineShareUrl(text, url)) : link('chat', 'WhatsApp', whatsappShareUrl(text, url)),
       link('pen', 'X', xShareUrl(text, url)),
-      button(circle('link', ['リンクを', h('wbr'), 'コピー']), 'share-item', () => void copy()),
-      typeof navigator.share === 'function' && button(circle('more', ['その他']), 'share-item', () => void other()),
+      button(circle('link', [m.copyLink[0], h('wbr'), m.copyLink[1]]), 'share-item', () => void copy()),
+      typeof navigator.share === 'function' && button(circle('more', [m.other]), 'share-item', () => void other()),
     ),
     manual,
     status,
-    h('p', { class: 'sheet-note' }, 'リンクを知っている人は中身を読めます。'),
+    h('p', { class: 'sheet-note' }, m.linkNote),
   );
 }
 
@@ -581,7 +637,7 @@ function renderReceived(step: number | undefined): void {
   if (!decoded.ok) return renderBroken(decoded.reason);
   const mine = readList(store, 'mine').includes(quizKey(hash));
   if (!mine) tracker.opened(quizKey(hash));
-  renderPlay(decoded.quiz, hash, mine ? 'mine' : 'received', step);
+  renderPlay(translateQuiz(decoded.quiz, lang), hash, mine ? 'mine' : 'received', step);
 }
 
 function renderBroken(reason: 'broken' | 'version'): void {
@@ -591,14 +647,14 @@ function renderBroken(reason: 'broken' | 'version'): void {
     h(
       'div',
       { class: 'fill' },
-      heading(nb('このクイズは'), nb('ご利用いただけません')),
+      heading(...joined(m.brokenTitle)),
       h(
         'p',
         { class: 'sub' },
-        reason === 'version' ? 'ページを再読み込みしてください。' : 'リンクに問題がある可能性があります。',
+        reason === 'version' ? m.brokenVersion : m.brokenLink,
       ),
     ),
-    startButton('友達に出題する'),
+    startButton(m.create),
     footer(),
   );
 }
@@ -606,11 +662,12 @@ function renderBroken(reason: 'broken' | 'version'): void {
 /** 答える画面の中を移動する。クイズの URL はそのまま残す。 */
 function goPlay(current: Play, step?: number): void {
   const view = current.kind === 'sample' ? 'sample' : 'quiz';
-  go({ view, step }, current.hash ? quizUrl('', current.hash) : BASE_PATH);
+  go({ view, step }, current.hash ? quizUrl('', current.hash, lang) : BASE_PATH);
 }
 
 function renderPlay(quiz: Play['quiz'], hash: string, kind: Play['kind'], step: number | undefined): void {
   if (play?.hash !== hash || play.kind !== kind) play = newPlay(store, hash, kind, quiz);
+  play.quiz = quiz; // 言語を切り替えたときは、答えた分を残して文だけ替わる
   if (step === undefined) return renderIntro(play);
   const current = Math.min(step, play.picks.length);
   if (current >= TOTAL) renderResult(play);
@@ -626,12 +683,12 @@ function renderIntro(current: Play): void {
     h(
       'div',
       { class: 'fill' },
-      kind !== 'received' && h('p', { class: 'tag' }, kind === 'sample' ? '見本' : 'プレビュー'),
+      kind !== 'received' && h('p', { class: 'tag' }, kind === 'sample' ? m.sample : m.preview),
       avatar(initialOf(quiz.name)),
-      heading(nb(callName(quiz.name)), nb(`の${YEAR}年`)),
-      h('p', { class: 'sub' }, `3択クイズ 全${TOTAL}問`),
+      heading(...joined(m.yearTitle(quiz.name))),
+      h('p', { class: 'sub' }, m.introSub),
     ),
-    button(answering ? '続きから' : 'スタート', 'btn btn-main', () => {
+    button(answering ? m.resume : m.start, 'btn btn-main', () => {
       if (!answering) {
         store.remove('play');
         play = newPlay(store, current.hash, kind, quiz);
@@ -643,35 +700,35 @@ function renderIntro(current: Play): void {
 }
 
 function renderQuestion(current: Play, step: number): void {
-  const { quiz, choices, picks, kind, hash } = current;
+  const { quiz, orders, picks, kind, hash } = current;
   const question = quiz.questions[step]!;
   const status = h('p', { class: 'sr', role: 'status' });
-  const next = button('次へ', 'btn btn-main', () => goPlay(current, step + 1));
+  const next = button(m.next, 'btn btn-main', () => goPlay(current, step + 1));
 
-  const options = choices[step]!.map((choice, i) => {
+  const options = orders[step]!.map((choice, i) => {
     const mark = h('i', {}, 'ABC'[i]!);
-    const element = button([mark, h('span', {}, choice)], 'option', (event) => choose(choice, event));
+    const element = button([mark, h('span', {}, answerText(question, choice))], 'option', (event) => choose(choice, event));
     return { choice, mark, element };
   });
 
   function reveal(): void {
     for (const { choice, mark, element } of options) {
-      const correct = choice === question.a;
+      const correct = choice === 0;
       const wrong = !correct && choice === picks[step];
       element.classList.add(correct ? 'is-correct' : wrong ? 'is-wrong' : 'is-rest');
       element.setAttribute('aria-disabled', 'true');
-      if (correct || wrong) mark.replaceChildren(icon(correct ? 'check' : 'close'), sr(correct ? '正解' : '不正解'));
+      if (correct || wrong) mark.replaceChildren(icon(correct ? 'check' : 'close'), sr(correct ? m.correct : m.wrong));
     }
   }
 
-  function choose(choice: string, event: Event): void {
+  function choose(choice: Pick, event: Event): void {
     if (picks.length > step) return;
     picks.push(choice);
     savePlay(store, current);
     if (picks.length === TOTAL && kind === 'received') tracker.answered(quizKey(hash));
     reveal();
-    const correct = choice === question.a;
-    status.textContent = correct ? '正解' : `不正解。正解は${question.a}`;
+    const correct = choice === 0;
+    status.textContent = correct ? m.correct : m.wrongIs(question.a);
     // キーボードと読み上げ（クリック回数が0）、動きを減らす設定では、勝手に進めない。
     if ((event as MouseEvent).detail === 0 || reducedMotion()) {
       next.hidden = false;
@@ -696,8 +753,8 @@ function renderQuestion(current: Play, step: number): void {
       h(
         'div',
         { class: 'bar-row' },
-        h('p', { class: 'who' }, avatar(initialOf(quiz.name)), h('b', {}, callName(quiz.name))),
-        iconButton('close', '閉じる', () => goPlay(current)),
+        h('p', { class: 'who' }, avatar(initialOf(quiz.name)), h('b', {}, m.person(quiz.name))),
+        iconButton('close', m.close, () => goPlay(current)),
       ),
     ),
     h(
@@ -708,7 +765,7 @@ function renderQuestion(current: Play, step: number): void {
         { class: 'sticker' },
         // 自動で進んだときも、前の問題の正否を読み上げで聞けるようにする。
         heading(
-          before && sr(picks[step - 1] === before.a ? '正解。' : `不正解。正解は${before.a}。`),
+          before && sr(`${picks[step - 1] === 0 ? m.correct : m.wrongIs(before.a)}${lang === 'ja' ? '。' : '. '}`),
           sr(`${step + 1}/${TOTAL} `),
           questionText(question.q),
         ),
@@ -722,26 +779,32 @@ function renderQuestion(current: Play, step: number): void {
 
 function renderResult(current: Play): void {
   const { quiz, picks, kind, hash } = current;
-  const score = scoreQuiz(quiz, picks);
+  const score = scoreOf(picks);
+  /** 長い版のリンクで開いた人も、送るときは短いものにする。 */
+  const shareUrl = (): string => {
+    const short = shortenHash(hash);
+    if (kind === 'mine') addToList(store, 'mine', quizKey(short));
+    return quizUrl(location.origin, short, lang);
+  };
   const review = h(
     'section',
     { class: 'review' },
-    h('h2', { tabindex: -1 }, '答え合わせ'),
+    h('h2', { tabindex: -1 }, m.review),
     h(
       'ol',
       { class: 'panel rows' },
       ...quiz.questions.map((question, i) => {
-        const correct = picks[i] === question.a;
+        const correct = picks[i] === 0;
         return h(
           'li',
           { class: 'review-item' },
-          h('span', { class: `mark ${correct ? 'is-correct' : 'is-wrong'}` }, icon(correct ? 'check' : 'close'), sr(correct ? '正解' : '不正解')),
+          h('span', { class: `mark ${correct ? 'is-correct' : 'is-wrong'}` }, icon(correct ? 'check' : 'close'), sr(correct ? m.correct : m.wrong)),
           h(
             'span',
             { class: 'row-text' },
             h('small', {}, question.q),
             question.a,
-            !correct && h('small', {}, sr('選んだ答え：'), h('s', {}, picks[i] ?? '')),
+            !correct && h('small', {}, sr(m.picked), h('s', {}, answerText(question, picks[i]!))),
           ),
         );
       }),
@@ -756,24 +819,24 @@ function renderResult(current: Play): void {
       'section',
       { class: 'result' },
       heading(
-        h('span', { class: 'result-who' }, `${callName(quiz.name)}の${YEAR}年`),
-        h('span', { class: 'score' }, h('b', {}, String(score)), h('span', {}, `/${TOTAL}`), sr('問正解')),
-        h('span', { class: 'comment' }, scoreComment(score)),
+        h('span', { class: 'result-who' }, yearText(quiz.name)),
+        h('span', { class: 'score' }, h('b', {}, String(score)), h('span', {}, `/${TOTAL}`), sr(m.points)),
+        h('span', { class: 'comment' }, m.comment(score)),
       ),
       h(
         'div',
         { class: 'stack' },
         kind === 'mine'
-          ? button([icon('share'), 'シェア'], 'btn btn-main', () =>
-              openShare(inviteText(quiz.name), quizUrl(location.origin, hash), () => tracker.hit('share')),
+          ? button([icon('share'), m.share], 'btn btn-main', () =>
+              openShare(m.invite(quiz.name), shareUrl(), () => tracker.hit('share')),
             )
-          : button(kind === 'sample' ? ['友達に出題する', icon('next')] : '次は自分が出題する', 'btn btn-main', join),
+          : button(kind === 'sample' ? [m.create, icon('next')] : m.yourTurn, 'btn btn-main', join),
         kind === 'received' &&
-          button('結果をシェア', 'btn btn-sub', () =>
-            openShare(resultText(quiz.name, score), quizUrl(location.origin, hash), () => undefined),
+          button(m.shareResult, 'btn btn-sub', () =>
+            openShare(m.resultShare(quiz.name, score), shareUrl(), () => undefined),
           ),
       ),
-      button(['答え合わせ', icon('down')], 'link', () => {
+      button([m.review, icon('down')], 'link', () => {
         review.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth' });
         review.querySelector('h2')!.focus({ preventScroll: true });
       }),
@@ -784,7 +847,7 @@ function renderResult(current: Play): void {
 
 /** 結果から作り始める。作りかけがあれば、消さずに続きを開く。 */
 function join(): void {
-  const draft = loadDraft(store);
+  const draft = readDraft();
   if (!draft || draft.hash !== null) return start();
   const step = nextStep(draft);
   go(step < TOTAL ? { view: 'make', step } : { view: 'name' });
@@ -793,9 +856,8 @@ function join(): void {
 /* ---------- はじまり ---------- */
 
 tracker.visit(hasHash());
-// 入口の印と計測の設定は読み終えたので、URL から消す。クイズのリンクの印だけは、送り直されたときのために残す。
-if (location.search) {
-  history.replaceState(history.state, '', hasHash() ? `${BASE_PATH}?s=quiz${location.hash}` : BASE_PATH);
-}
+// 入口の印と計測の設定は読み終えたので、URL から消す。
+if (location.search) history.replaceState(history.state, '', hasHash() ? location.pathname + location.hash : BASE_PATH);
+applyLang();
 window.addEventListener('popstate', render);
 render();

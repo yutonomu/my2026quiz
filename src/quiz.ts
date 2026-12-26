@@ -1,4 +1,5 @@
-import { LIMITS } from './config.ts';
+import { LIMITS, type TextLimits } from './config.ts';
+import type { Lang } from './lang.ts';
 
 export interface Question {
   /** 質問文 */
@@ -10,6 +11,8 @@ export interface Question {
 }
 
 export interface Quiz {
+  /** 用意した質問と答えがどの言語で入っているか */
+  lang: Lang;
   name: string;
   questions: Question[];
 }
@@ -38,24 +41,24 @@ export function hasDuplicate(values: string[]): boolean {
 }
 
 /** 外から来た値をクイズとして受け取れるか確かめる。だめなら null。 */
-export function validateQuiz(name: unknown, questions: unknown): Quiz | null {
+export function validateQuiz(lang: Lang, name: unknown, questions: unknown, limits: TextLimits): Quiz | null {
   const text = (value: unknown, max: number): string | null => {
     if (typeof value !== 'string' || value.length > max) return null;
     return cleanText(value) || null;
   };
-  const cleanName = text(name, LIMITS.name);
+  const cleanName = text(name, limits.name);
   if (!cleanName || !Array.isArray(questions) || questions.length !== LIMITS.questions) return null;
   const result: Question[] = [];
   for (const item of questions as unknown[]) {
     if (!Array.isArray(item) || item.length !== 4) return null;
-    const q = text(item[0], LIMITS.question);
-    const a = text(item[1], LIMITS.choice);
-    const w1 = text(item[2], LIMITS.choice);
-    const w2 = text(item[3], LIMITS.choice);
+    const q = text(item[0], limits.question);
+    const a = text(item[1], limits.choice);
+    const w1 = text(item[2], limits.choice);
+    const w2 = text(item[3], limits.choice);
     if (!q || !a || !w1 || !w2 || hasDuplicate([a, w1, w2])) return null;
     result.push({ q, a, w: [w1, w2] });
   }
-  return { name: cleanName, questions: result };
+  return { lang, name: cleanName, questions: result };
 }
 
 export function shuffle<T>(items: readonly T[], random: () => number = Math.random): T[] {
@@ -67,22 +70,15 @@ export function shuffle<T>(items: readonly T[], random: () => number = Math.rand
   return result;
 }
 
-export function choicesOf(question: Question, random?: () => number): string[] {
-  return shuffle([question.a, ...question.w], random);
-}
+/** 答えの番号。0 が正解、1 と 2 がはずれ。言語を切り替えても変わらない。 */
+export type Pick = 0 | 1 | 2;
 
-export function scoreQuiz(quiz: Quiz, picks: readonly (string | undefined)[]): number {
-  return quiz.questions.filter((question, i) => picks[i] === question.a).length;
-}
+export const answerText = ({ a, w }: Question, pick: Pick): string => [a, ...w][pick]!;
 
-/** 「さん」を付けて呼ぶ。すでに敬称が付いていれば重ねない。 */
-export function callName(name: string): string {
-  return /(さん|ちゃん|くん|さま|様|君|氏|先生|先輩)$/.test(name) ? name : `${name}さん`;
-}
+/** 選択肢を並べる順番。 */
+export const choiceOrder = (random?: () => number): Pick[] => shuffle([0, 1, 2], random);
 
-export function scoreComment(score: number): string {
-  return score <= 1 ? 'イマイチ' : score <= 3 ? 'イイネ!' : '最高!';
-}
+export const scoreOf = (picks: readonly Pick[]): number => picks.filter((pick) => pick === 0).length;
 
 /** 候補の残りから、はずれを2つ選ぶ。 */
 export function pickWrongs(candidates: readonly string[], answer: string, random?: () => number): [string, string] {
